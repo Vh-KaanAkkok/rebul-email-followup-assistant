@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f7f6f2" />
+  <title>Rebul Asistan</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <!-- Giriş Ekranı (yalnızca oturum kapalıyken) -->
+  <section id="loginView" class="login-screen">
+    <div class="login-card">
+      <div class="brand-badge">R</div>
+      <h1>Rebul Mail Asistanı</h1>
+      <p class="muted">Sade, kişisel ve insan onaylı iş takibi.</p>
+      <form id="loginForm" class="stack">
+        <label>Profil
+          <select id="demoUserSelect">
+            <option value="yasemin@rebul.com">Yasemin Sağır — Satış</option>
+            <option value="selin.arge@rebul.com">Selin Demir — ÜR-GE</option>
+            <option value="murat.sourcing@rebul.com">Murat Kaya — Satın Alma</option>
+          </select>
+        </label>
+        <label>Şifre
+          <input id="passwordInput" type="password" value="rebul2027" required />
+        </label>
+        <button type="submit" class="btn btn-primary full">Giriş Yap</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Ana Uygulama -->
+  <div id="appShell" class="hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-row">
+          <span class="brand-badge sm">R</span>
+          <span class="brand-name">Rebul Asistan</span>
+          <span id="userLabel" class="user-chip"></span>
+        </div>
+
+        <nav class="tabs" role="tablist">
+          <button class="tab active" data-tab="today">Bugün</button>
+          <button class="tab" data-tab="briefing">Brifing</button>
+          <button class="tab" data-tab="cases">Vakalar</button>
+        </nav>
+
+        <div class="topbar-right">
+          <button id="pollMailBtn" class="btn btn-subtle">Mail Tara</button>
+          <button id="chatToggleBtn" class="btn btn-primary">Sohbet</button>
+          <div class="menu-wrap">
+            <button id="moreMenuBtn" class="btn btn-icon" aria-label="Diğer">⋯</button>
+            <div id="moreMenu" class="dropdown hidden">
+              <button class="drop-item" id="openDemoToolsBtn">Demo &amp; Replay Araçları</button>
+              <button class="drop-item" id="openSettingsBtn">Profil &amp; SLA Ayarları</button>
+              <hr />
+              <button class="drop-item danger" id="logoutBtn">Çıkış Yap</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Replay aktifse tek ince şerit -->
+    <div id="replayBanner" class="replay-bar hidden">
+      <span id="replayBannerText"></span>
+      <button id="exitReplayBtn" class="link-btn">Güncel görünüme dön</button>
+    </div>
+
+    <!-- Ortalanmış, Sakin Tek Sütun Çalışma Alanı -->
+    <main class="shell">
+      <!-- SEKME 1: BUGÜN -->
+      <section id="tab-today" class="tab-panel">
+        <div class="hero-summary">
+          <h2 id="todayGreeting">Bugün</h2>
+          <p id="todaySubline" class="muted"></p>
+        </div>
+
+        <div class="group" id="grpUrgent">
+          <div class="group-head">
+            <h3>Öncelikli &amp; Acil</h3>
+            <span class="muted" id="cntUrgent">0</span>
+          </div>
+          <div class="list" id="listUrgent"></div>
+        </div>
+
+        <div class="group" id="grpWaiting">
+          <div class="group-head">
+            <h3>Yanıt Beklenenler</h3>
+            <span class="muted" id="cntWaiting">0</span>
+          </div>
+          <div class="list" id="listWaiting"></div>
+        </div>
+
+        <div class="group" id="grpMine">
+          <div class="group-head">
+            <h3>Sizden Beklenenler</h3>
+            <span class="muted" id="cntMine">0</span>
+          </div>
+          <div class="list" id="listMine"></div>
+        </div>
+      </section>
+
+      <!-- SEKME 2: BRİFİNG -->
+      <section id="tab-briefing" class="tab-panel hidden">
+        <div class="toolbar-row">
+          <div>
+            <h2>Günlük Brifing</h2>
+            <p id="briefingMeta" class="muted"></p>
+          </div>
+          <div class="segmented" id="periodSegmented">
+            <button class="seg active" data-period="MORNING">Sabah</button>
+            <button class="seg" data-period="NOON">Öğle</button>
+            <button class="seg" data-period="EVENING">Akşam</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-head"><h3>Yarın Öncelikleri</h3><span class="muted" id="cntTomorrow">0</span></div>
+          <div class="list" id="listTomorrow"></div>
+        </div>
+
+        <div class="group">
+          <div class="group-head"><h3>Gözden Kaçmış Eski E-postalar</h3><span class="muted" id="cntAging">0</span></div>
+          <div class="list" id="listAging"></div>
+        </div>
+
+        <div class="group">
+          <div class="group-head"><h3>Bugün Tamamlananlar</h3><span class="muted" id="cntDone">0</span></div>
+          <div class="list" id="listDone"></div>
+        </div>
+      </section>
+
+      <!-- SEKME 3: VAKALAR -->
+      <section id="tab-cases" class="tab-panel hidden">
+        <div class="toolbar-row">
+          <h2>İş Vakaları</h2>
+          <div class="segmented" id="caseFilterSegmented">
+            <button class="seg active" data-filter="ACTIVE">Aktif</button>
+            <button class="seg" data-filter="ALL">Tümü</button>
+            <button class="seg" data-filter="CLOSED">Kapalı</button>
+          </div>
+        </div>
+        <div class="list" id="listCases"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- İş Vakası Detay Çekmecesi (3 sakin alt sekme) -->
+  <aside id="caseDrawer" class="drawer hidden" aria-hidden="true">
+    <div class="drawer-panel">
+      <div class="drawer-head">
+        <div>
+          <p id="caseAccountLine" class="eyebrow"></p>
+          <h3 id="caseTitle">İş Vakası</h3>
+        </div>
+        <button class="btn btn-icon" data-close-drawer="caseDrawer">✕</button>
+      </div>
+      <div class="drawer-tabs">
+        <button class="dtab active" data-dtab="overview">Aksiyonlar</button>
+        <button class="dtab" data-dtab="drafts">Taslak (HITL)</button>
+        <button class="dtab" data-dtab="history">Yazışmalar &amp; Notlar</button>
+      </div>
+      <div id="caseDrawerBody" class="drawer-body"></div>
+    </div>
+  </aside>
+
+  <!-- Orijinal Kaynak E-posta Görüntüleyici -->
+  <aside id="mailDrawer" class="drawer hidden" aria-hidden="true">
+    <div class="drawer-panel narrow">
+      <div class="drawer-head">
+        <div>
+          <p class="eyebrow">Kaynak E-posta</p>
+          <h3 id="mailSubject"></h3>
+        </div>
+        <button class="btn btn-icon" data-close-drawer="mailDrawer">✕</button>
+      </div>
+      <div id="mailBody" class="drawer-body"></div>
+    </div>
+  </aside>
+
+  <!-- Sohbet & E-posta Dışı Kapanış Çekmecesi -->
+  <aside id="chatDrawer" class="drawer hidden" aria-hidden="true">
+    <div class="drawer-panel narrow">
+      <div class="drawer-head">
+        <div>
+          <p class="eyebrow">Asistan</p>
+          <h3>Soru Sor veya İş Kapat</h3>
+        </div>
+        <button class="btn btn-icon" data-close-drawer="chatDrawer">✕</button>
+      </div>
+      <div class="prompt-row">
+        <button class="chip-btn" data-prompt="Bugün benden beklenen acil bir şey var mı?">Bugün acil ne var?</button>
+        <button class="chip-btn" data-prompt="Fabrikadan beklediğim hangi işler gecikti?">Geciken takipler</button>
+        <button class="chip-btn" data-prompt="Sephora PO-7720 işini telefonda hallettik, tamamlandı">Telefonda kapandı</button>
+      </div>
+      <div id="chatMessages" class="chat-feed"></div>
+      <form id="chatForm" class="chat-bar">
+        <input id="chatInput" type="text" placeholder="Örn: Zara PO-4012 son durum ne?" required />
+        <button type="submit" class="btn btn-primary">Gönder</button>
+      </form>
+    </div>
+  </aside>
+
+  <!-- Demo & Replay Çekmecesi (Ana ekrandan gizli) -->
+  <aside id="demoDrawer" class="drawer hidden" aria-hidden="true">
+    <div class="drawer-panel narrow">
+      <div class="drawer-head">
+        <div>
+          <p class="eyebrow">Sunum Kontrolleri</p>
+          <h3>Replay &amp; Canlı Mail Testi</h3>
+        </div>
+        <button class="btn btn-icon" data-close-drawer="demoDrawer">✕</button>
+      </div>
+      <div class="drawer-body stack">
+        <div class="soft-box stack">
+          <h4>Kontrol Noktalı Tekrar Oynatma (Sıfır Sızıntı)</h4>
+          <select id="checkpointSelect"></select>
+          <button id="replayBtn" class="btn btn-primary">Seçili Günü Oynat</button>
+        </div>
+        <div class="soft-box stack">
+          <h4>Canlı E-posta Enjekte Et</h4>
+          <p class="muted small">Seçilen örnek e-posta anında işlenir, ilgili vakaya bağlanır ve insan onaylı taslak hazırlanır.</p>
+          <button class="btn btn-subtle full" data-inject="factory_delay">Fabrika Arızası (Zara PO-4012)</button>
+          <button class="btn btn-subtle full" data-inject="impatient_vip">Sabırsız VIP Müşteri</button>
+          <button class="btn btn-subtle full" data-inject="same_day_cost">Aynı Gün Maliyet Talebi</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Ayarlar Çekmecesi -->
+  <aside id="settingsDrawer" class="drawer hidden" aria-hidden="true">
+    <div class="drawer-panel narrow">
+      <div class="drawer-head">
+        <div>
+          <p class="eyebrow">Kişiselleştirme</p>
+          <h3>Profil &amp; SLA Ayarları</h3>
+        </div>
+        <button class="btn btn-icon" data-close-drawer="settingsDrawer">✕</button>
+      </div>
+      <form id="settingsForm" class="drawer-body stack">
+        <label>VIP Müşteriler (virgülle)
+          <input id="setVips" type="text" />
+        </label>
+        <label>Aynı Gün Veri Talebi SLA (saat)
+          <input id="setDataSla" type="number" min="1" max="48" />
+        </label>
+        <label>İç Birim Sessizlik SLA (saat)
+          <input id="setInternalSla" type="number" min="4" max="168" />
+        </label>
+        <label>Hariç Tutulan Klasörler
+          <input id="setExclFolders" type="text" />
+        </label>
+        <button type="submit" class="btn btn-primary">Kaydet</button>
+      </form>
+    </div>
+  </aside>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="js/app.js"></script>
+</body>
+</html>

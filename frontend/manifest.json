@@ -1,0 +1,8 @@
+{
+  "name": "Rebul Mail Takip Asistanı",
+  "short_name": "Rebul Asistan",
+  "start_url": "/ui/",
+  "display": "standalone",
+  "background_color": "#f5f4ef",
+  "theme_color": "#142921"
+}
