@@ -6,7 +6,16 @@ böylece alan adı uyuşmazlığı veya eksik bayrak hatası yapısal olarak ön
 from __future__ import annotations
 
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
+
+
+class ExplicitDeadlineComponents(BaseModel):
+    year: StrictInt
+    month: StrictInt
+    day: StrictInt
+    hour: StrictInt
+    minute: StrictInt
+    source_phrase: str = Field(min_length=1)
 
 
 class TopicAnalysis(BaseModel):
@@ -30,7 +39,8 @@ class TopicAnalysis(BaseModel):
     ball_in_court: Literal["ME", "INTERNAL", "EXTERNAL"] = "ME"
     waiting_on: str = ""
     urgency: Literal["CRITICAL", "HIGH", "NORMAL", "LOW"] = "NORMAL"
-    explicit_deadline_iso: str | None = None
+    explicit_deadline: ExplicitDeadlineComponents | None = None
+    explicit_deadline_iso: str | None = Field(default=None, exclude=True)
     requires_action: bool = True
     is_info_risk: bool = False
     is_interim_reply: bool = False

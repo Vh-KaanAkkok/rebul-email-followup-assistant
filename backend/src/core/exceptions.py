@@ -70,6 +70,10 @@ class IntegrationError(AppError):
     code = "integration_error"
 
 
+class UnsupportedEmailPayloadError(TypeError):
+    """Arşiv e-postasındaki desteklenmeyen payload türü için hata."""
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """FastAPI uygulamasına merkezi hata yakalayıcılarını bağlar."""
 

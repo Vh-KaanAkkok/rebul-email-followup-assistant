@@ -6,6 +6,8 @@ uyarısı ve Muhatap Notu ürettiğini doğrular.
 """
 from __future__ import annotations
 
+import json
+
 from src.ai.provider import LLMProvider
 from src.schemas.ingest import EmailIngestRequest
 from src.services.ingestion_service import IngestionService
@@ -52,7 +54,14 @@ def test_llm_first_unseen_brand_multi_topic_and_action_matching(test_repo, yasem
                         "ball_in_court": "ME",
                         "waiting_on": "anna@nordicglow.se",
                         "urgency": "HIGH",
-                        "explicit_deadline_iso": "2026-12-28T14:00:00+00:00",
+                        "explicit_deadline": {
+                            "year": 2027,
+                            "month": 1,
+                            "day": 1,
+                            "hour": 14,
+                            "minute": 0,
+                            "source_phrase": "Cuma 14:00",
+                        },
                         "requires_action": True,
                         "is_info_risk": False,
                         "is_interim_reply": False,
@@ -77,7 +86,7 @@ def test_llm_first_unseen_brand_multi_topic_and_action_matching(test_repo, yasem
                         "ball_in_court": "ME",
                         "waiting_on": "anna@nordicglow.se",
                         "urgency": "HIGH",
-                        "explicit_deadline_iso": None,
+                        "explicit_deadline": None,
                         "requires_action": True,
                         "is_info_risk": False,
                         "is_interim_reply": False,
@@ -111,6 +120,7 @@ def test_llm_first_unseen_brand_multi_topic_and_action_matching(test_repo, yasem
         body_text=(
             "Merhaba Yasemin,\n\n"
             "Yönetim kurulumuz geçen haftaki belirsizlikten dolayı oldukça tedirgin; baskı numunesi ne zaman çıkar? "
+            "Cuma 14:00'e kadar dönüş yapabilir misiniz? "
             "Birim fiyat kırılımını da gün bitmeden iletebilirseniz seviniriz."
         ),
         sent_at="2026-12-26T09:00:00+00:00",
@@ -118,9 +128,14 @@ def test_llm_first_unseen_brand_multi_topic_and_action_matching(test_repo, yasem
 
     assert res["analyzed_by"] == "azure-gpt-5.4"
     assert len(fake_llm.calls) == 1
+    llm_payload = json.loads(fake_llm.calls[0]["user"])
+    assert llm_payload["user_timezone"] == "Europe/Istanbul"
     assert len(res["case_ids"]) == 2
     assert len(res["action_ids"]) == 2
     assert len(res["alert_ids"]) == 2
+    first_action = test_repo.actions.get(uid, res["action_ids"][0])
+    assert first_action["deadline_at"] == "2027-01-01T11:00:00+00:00"
+    assert first_action["deadline_source"] == "EXPLICIT"
 
     # VIP eşlemesi LLM çıktısı üzerine deterministik profil kontrolüyle uygulanmalı
     c1 = test_repo.cases.get(uid, res["case_ids"][0])

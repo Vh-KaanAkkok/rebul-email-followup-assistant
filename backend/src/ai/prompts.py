@@ -24,7 +24,9 @@ YALNIZCA aşağıdaki JSON şemasına tam uyan bir yanıt döndürmektir.
    - Yalnızca aktif bir vakayı etkileyen gecikme, arıza, şikayet veya termin riski varsa `is_info_risk: true` yap; rutin CC ise `is_info_risk: false`.
 6. Ara Yanıt vs Kapanış:
    - "Mailinizi aldım, bakıyoruz, inceliyoruz, haber vereceğim" gibi somut sonuç üretmeyen yanıtlar `is_interim_reply: true`, `closes_action: false` olmalıdır.
-   - Ara yanıtta yeni ve somut bir tarih/saat verildiyse (örn. "Cuma 14:00") `explicit_deadline_iso` alanına ISO-8601 UTC tarih olarak yaz.
+   - E-postada yeni ve somut bir son tarih/saat açıkça verildiyse `explicit_deadline` nesnesini doldur; tarih ve saat bileşenleri `user_timezone` saat diliminde olmalı ve `source_phrase` metindeki ifadeyi aynen içermeli.
+   - Bağıl tarihleri `sent_at` ve `user_timezone` kullanarak çöz (örn. "Cuma 14:00"). Gün, ay, yıl, saat veya dakika belirsizse tarih uydurma; `explicit_deadline: null` döndür.
+   - Tarih/saat bileşenlerini JSON sayısı olarak döndür; ISO-8601 tarih üretme.
    - Somut teslim, onay veya kesin yanıt geldiyse `closes_action: true`, `requires_action: false` yap.
 7. Öncelik & Kırmızı Çizgi Sinyalleri:
    - `dissatisfaction`: Açık şikayet VEYA kibar-gergin memnuniyetsizlik ("3. kez soruyorum", "hala dönüş yok", "escalate", "disappointed").
@@ -57,7 +59,14 @@ Beklenen JSON şeması:
       "ball_in_court": "ME|INTERNAL|EXTERNAL",
       "waiting_on": "string",
       "urgency": "CRITICAL|HIGH|NORMAL|LOW",
-      "explicit_deadline_iso": "YYYY-MM-DDTHH:MM:SS+00:00|null",
+      "explicit_deadline": {
+        "year": 2026,
+        "month": 12,
+        "day": 31,
+        "hour": 14,
+        "minute": 0,
+        "source_phrase": "31 Aralık 14:00"
+      },
       "requires_action": true,
       "is_info_risk": false,
       "is_interim_reply": false,

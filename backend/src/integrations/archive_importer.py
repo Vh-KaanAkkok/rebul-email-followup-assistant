@@ -4,13 +4,18 @@ from __future__ import annotations
 import base64
 import email
 import json
+import logging
 import mailbox
 from datetime import datetime, timezone
 from email.header import decode_header
+from email.message import Message
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from src.schemas.ingest import AttachmentIn, EmailIngestRequest
+from src.core.exceptions import UnsupportedEmailPayloadError
+
+logger = logging.getLogger(__name__)
 
 
 def _decode_mime_header(val: str | None) -> str:
@@ -26,7 +31,7 @@ def _decode_mime_header(val: str | None) -> str:
     return "".join(out).strip()
 
 
-def _parse_email_message(msg: email.message.Message, folder: str = "Inbox") -> EmailIngestRequest:
+def _parse_email_message(msg: Message, folder: str = "Inbox") -> EmailIngestRequest:
     subject = _decode_mime_header(msg.get("Subject")) or "(Konusuz)"
     sender = _decode_mime_header(msg.get("From"))
     to_raw = _decode_mime_header(msg.get("To"))
@@ -52,7 +57,18 @@ def _parse_email_message(msg: email.message.Message, folder: str = "Inbox") -> E
             cdisp = (part.get("Content-Disposition") or "").lower()
             ctype = (part.get_content_type() or "").lower()
             filename = _decode_mime_header(part.get_filename())
-            payload = part.get_payload(decode=True) or b""
+            payload = part.get_payload(decode=True)
+            if not isinstance(payload, bytes):
+                raw_payload = part.get_payload()
+                if isinstance(raw_payload, str):
+                    payload = raw_payload.encode(part.get_content_charset() or "utf-8", errors="replace")
+                elif isinstance(raw_payload, list):
+                    payload = part.as_bytes()
+                else:
+                    logger.error("Desteklenmeyen e-posta payload türü: %s", type(raw_payload).__name__)
+                    raise UnsupportedEmailPayloadError(
+                        f"Desteklenmeyen e-posta payload türü: {type(raw_payload).__name__}"
+                    )
             if filename or "attachment" in cdisp:
                 attachments.append(
                     AttachmentIn(
@@ -68,8 +84,18 @@ def _parse_email_message(msg: email.message.Message, folder: str = "Inbox") -> E
             elif ctype == "text/html" and body_html is None:
                 body_html = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
     else:
-        payload = msg.get_payload(decode=True) or b""
-        body_text = payload.decode(msg.get_content_charset() or "utf-8", errors="replace")
+        payload = msg.get_payload(decode=True)
+        if isinstance(payload, bytes):
+            body_text = payload.decode(msg.get_content_charset() or "utf-8", errors="replace")
+        elif isinstance(payload, str):
+            body_text = payload
+        elif payload is None:
+            body_text = ""
+        else:
+            logger.error("Desteklenmeyen e-posta payload türü: %s", type(payload).__name__)
+            raise UnsupportedEmailPayloadError(
+                f"Desteklenmeyen e-posta payload türü: {type(payload).__name__}"
+            )
 
     if not body_text and body_html:
         import re, html as _html

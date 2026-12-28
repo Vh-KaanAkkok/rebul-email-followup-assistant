@@ -12,9 +12,10 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from src.core.textfold import tr_fold
-from src.domain.analysis_models import CounterpartyNoteProposal, MailAnalysisResult, TopicAnalysis
+from src.domain.analysis_models import CounterpartyNoteProposal, ExplicitDeadlineComponents, MailAnalysisResult, TopicAnalysis
 from src.services.sla_engine import parse_iso
 
 _CODE_RE = re.compile(r"\b(?:PO|SO|SKU|REF|LOT|ORD|FRM)[-\s#]?[A-Z0-9]{3,12}\b", re.IGNORECASE)
@@ -112,6 +113,46 @@ def extract_explicit_deadline(text: str, base_dt: datetime) -> datetime | None:
                 days_ahead = 7
             return (base_dt + timedelta(days=days_ahead)).replace(hour=hour, minute=minute, second=0, microsecond=0)
     return None
+
+
+def resolve_explicit_deadline(
+    deadline: ExplicitDeadlineComponents,
+    *,
+    sent_at: str,
+    timezone_name: str,
+    source_text: str,
+) -> datetime:
+    """Validate LLM date components and convert the local deadline to UTC."""
+    local_timezone = ZoneInfo(timezone_name)
+    sent_at_utc = parse_iso(sent_at)
+    normalized_phrase = re.sub(r"\s+", " ", tr_fold(deadline.source_phrase)).strip()
+    normalized_source = re.sub(r"\s+", " ", tr_fold(source_text))
+    if not normalized_phrase or normalized_phrase not in normalized_source:
+        raise ValueError("The source_phrase does not appear in the email text.")
+
+    local_naive = datetime(
+        deadline.year,
+        deadline.month,
+        deadline.day,
+        deadline.hour,
+        deadline.minute,
+    )
+    local_deadline = local_naive.replace(tzinfo=local_timezone)
+    deadline_utc = local_deadline.astimezone(timezone.utc)
+
+    if deadline_utc.astimezone(local_timezone).replace(tzinfo=None) != local_naive:
+        raise ValueError("The local deadline falls in a nonexistent clock-time interval.")
+    if deadline_utc <= sent_at_utc:
+        raise ValueError("The deadline is not later than the email's sent_at time.")
+
+    source_phrase = tr_fold(deadline.source_phrase)
+    for weekday_name, weekday_number in _WEEKDAY_MAP.items():
+        if re.search(rf"\b{re.escape(weekday_name)}\b", source_phrase):
+            if local_naive.weekday() != weekday_number:
+                raise ValueError("The date does not match the weekday in source_phrase.")
+            break
+
+    return deadline_utc
 
 
 def _first_sentence(text: str, pattern: re.Pattern | None = None) -> str:

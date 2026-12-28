@@ -15,8 +15,10 @@ import re
 from typing import Any
 
 from src.ai.heuristic_analyzer import heuristic_analyze_email
+from src.ai.heuristic_analyzer import resolve_explicit_deadline
 from src.ai.prompts import MAIL_ANALYSIS_SYSTEM
 from src.ai.provider import get_llm_provider
+from src.core.config import settings
 from src.core.textfold import tr_fold
 from src.db.connection import DBConnection
 from src.repositories.action_repository import ActionRepository
@@ -131,6 +133,7 @@ class MailAnalyzer:
             "user_feedback_rules": profile.get("feedback_rules", []),
             "direction": msg["direction"],
             "recipient_role": msg["recipient_role"],
+            "user_timezone": settings.TIMEZONE,
             "sender": msg["sender"],
             "to": msg["to_recipients"],
             "cc": msg["cc_recipients"],
@@ -147,6 +150,22 @@ class MailAnalyzer:
             return None
         try:
             parsed = MailAnalysisResult.model_validate({**raw, "analyzed_by": provider.name})
+            for topic in parsed.topics:
+                components = topic.explicit_deadline
+                topic.explicit_deadline_iso = None
+                if components is None:
+                    continue
+                try:
+                    deadline = resolve_explicit_deadline(
+                        components,
+                        sent_at=msg["sent_at"],
+                        timezone_name=settings.TIMEZONE,
+                        source_text=f"{msg['subject']}\n{combined_text}",
+                    )
+                except ValueError as exc:
+                    logger.warning("LLM explicit deadline rejected: %s", exc)
+                    continue
+                topic.explicit_deadline_iso = deadline.isoformat()
             return parsed
         except Exception as exc:  # noqa: BLE001
             logger.warning("LLM yapısal analiz çıktısı şemaya uymadı, yedeğe düşülüyor: %s", exc)
