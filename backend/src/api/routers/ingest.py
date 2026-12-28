@@ -5,10 +5,10 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from src.api.deps import get_current_user, get_repo
+from src.api.deps import get_current_user, get_db_connection
 from src.core.config import settings
 from src.core.exceptions import ConfigurationError, IntegrationError
-from src.repositories import Repository
+from src.db.connection import DBConnection
 from src.integrations.graph_client import GraphReadOnlyClient
 from src.schemas.ingest import (
     BatchIngestRequest,
@@ -29,27 +29,27 @@ router = APIRouter(tags=["ingest-and-onboarding"])
 async def ingest_single(
     req: EmailIngestRequest,
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
-    return await IngestionService(repo).ingest_email(user["id"], req)
+    return await IngestionService(db).ingest_email(user["id"], req)
 
 
 @router.post("/ingest/batch", response_model=IngestBatchResponse)
 async def ingest_batch(
     req: BatchIngestRequest,
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
-    svc = IngestionService(repo)
+    svc = IngestionService(db)
     results = [await svc.ingest_email(user["id"], mail) for mail in sorted(req.emails, key=lambda m: m.sent_at)]
-    sla = SLAEngine(repo).evaluate_user(user["id"], as_of=req.run_sla_as_of) if req.run_sla_as_of else None
+    sla = SLAEngine(db).evaluate_user(user["id"], as_of=req.run_sla_as_of) if req.run_sla_as_of else None
     return {"ingested": len(results), "results": results, "sla": sla}
 
 
 @router.post("/ingest/graph-sync", response_model=GraphSyncResponse)
 async def ingest_graph_sync(
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
     client = GraphReadOnlyClient()
     if not client.is_configured():
@@ -60,7 +60,7 @@ async def ingest_graph_sync(
         raise IntegrationError(f"Microsoft Graph erişimi başarısız: {exc}") from exc
     finally:
         await client.aclose()
-    svc = IngestionService(repo)
+    svc = IngestionService(db)
     results = [await svc.ingest_email(user["id"], m) for m in mails]
     return {"fetched": len(mails), "results": results}
 
@@ -69,6 +69,6 @@ async def ingest_graph_sync(
 def run_onboarding(
     as_of: str | None = Query(default=None),
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
-    return OnboardingService(repo).run_onboarding(user["id"], as_of=as_of)
+    return OnboardingService(db).run_onboarding(user["id"], as_of=as_of)

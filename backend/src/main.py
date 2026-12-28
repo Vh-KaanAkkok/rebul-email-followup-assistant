@@ -13,7 +13,7 @@ from src.api.routers import api_router
 from src.core.config import settings
 from src.core.exceptions import register_exception_handlers
 from src.core.logging import configure_logging, new_request_id, request_id_var
-from src.repositories import Repository
+from src.db.connection import get_db
 from src.services.demo_seed import seed_demo_data
 
 
@@ -26,7 +26,7 @@ async def lifespan(_app: FastAPI):
     )
     settings.ensure_dirs()
     if settings.SEED_DEMO_DATA:
-        await seed_demo_data(Repository())
+        await seed_demo_data(get_db())
     yield
 
 

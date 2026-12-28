@@ -13,7 +13,9 @@ from __future__ import annotations
 from typing import Any
 
 from src.core.security import hash_password
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.message_repository import MessageRepository
+from src.repositories.user_repository import UserRepository
 from src.schemas.ingest import AttachmentIn, EmailIngestRequest
 from src.services.briefing_service import BriefingService
 from src.services.ingestion_service import IngestionService
@@ -376,38 +378,40 @@ def live_injection_preset(preset: str, as_of: str) -> EmailIngestRequest:
     )
 
 
-async def seed_demo_data(repo: Repository) -> dict[str, Any]:
+async def seed_demo_data(db: DBConnection) -> dict[str, Any]:
     """İlk açılışta 3 farklı rol profili ve 6 aylık sentetik veriyi idempotent olarak yükler."""
+    user_repository = UserRepository(db)
+    messages = MessageRepository(db)
     pw = hash_password(DEMO_PASSWORD)
-    users = [
+    seed_users = [
         ("usr_yasemin", "yasemin@rebul.com", "Yasemin Sağır", "SALES", ["Zara", "Marks & Spencer", "Sephora", "Harrods"]),
         ("usr_arge", "selin.arge@rebul.com", "Selin Demir (ÜR-GE)", "R_AND_D", ["Zara"]),
         ("usr_sourcing", "murat.sourcing@rebul.com", "Murat Kaya (Satın Alma)", "SOURCING", ["Cam Ambalaj"]),
     ]
-    for uid, email, name, role, vips in users:
-        repo.upsert_user(user_id=uid, email=email, full_name=name, role_profile=role, password_hash=pw)
-        prof = repo.get_profile(uid)
+    for uid, email, name, role, vips in seed_users:
+        user_repository.upsert_user(user_id=uid, email=email, full_name=name, role_profile=role, password_hash=pw)
+        prof = user_repository.get_profile(uid)
         if not prof["vip_accounts"]:
-            repo.update_profile(uid, {"vip_accounts": vips})
+            user_repository.update_profile(uid, {"vip_accounts": vips})
 
-    ing = IngestionService(repo)
-    if not repo.list_messages("usr_yasemin", limit=1):
+    ing = IngestionService(db)
+    if not messages.list("usr_yasemin", limit=1):
         for mail in _yasemin_emails():
             await ing.ingest_email("usr_yasemin", mail)
-        OnboardingService(repo).run_onboarding("usr_yasemin", as_of="2026-12-26T12:00:00+00:00")
-        BriefingService(repo).generate_briefing("usr_yasemin", period="MORNING", as_of="2026-12-26T08:30:00+00:00")
-        BriefingService(repo).generate_briefing("usr_yasemin", period="NOON", as_of="2026-12-26T12:00:00+00:00")
+        OnboardingService(db).run_onboarding("usr_yasemin", as_of="2026-12-26T12:00:00+00:00")
+        BriefingService(db).generate_briefing("usr_yasemin", period="MORNING", as_of="2026-12-26T08:30:00+00:00")
+        BriefingService(db).generate_briefing("usr_yasemin", period="NOON", as_of="2026-12-26T12:00:00+00:00")
 
-    if not repo.list_messages("usr_arge", limit=1):
+    if not messages.list("usr_arge", limit=1):
         for mail in _arge_emails():
             await ing.ingest_email("usr_arge", mail)
-        OnboardingService(repo).run_onboarding("usr_arge", as_of="2026-12-26T12:00:00+00:00")
-        SLAEngine(repo).evaluate_user("usr_arge", as_of="2026-12-26T12:00:00+00:00")
+        OnboardingService(db).run_onboarding("usr_arge", as_of="2026-12-26T12:00:00+00:00")
+        SLAEngine(db).evaluate_user("usr_arge", as_of="2026-12-26T12:00:00+00:00")
 
-    if not repo.list_messages("usr_sourcing", limit=1):
+    if not messages.list("usr_sourcing", limit=1):
         for mail in _sourcing_emails():
             await ing.ingest_email("usr_sourcing", mail)
-        OnboardingService(repo).run_onboarding("usr_sourcing", as_of="2026-12-26T12:00:00+00:00")
-        SLAEngine(repo).evaluate_user("usr_sourcing", as_of="2026-12-26T12:00:00+00:00")
+        OnboardingService(db).run_onboarding("usr_sourcing", as_of="2026-12-26T12:00:00+00:00")
+        SLAEngine(db).evaluate_user("usr_sourcing", as_of="2026-12-26T12:00:00+00:00")
 
-    return {"seeded": True, "users": len(users)}
+    return {"seeded": True, "users": len(seed_users)}

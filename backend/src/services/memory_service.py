@@ -10,12 +10,23 @@ from __future__ import annotations
 from typing import Any
 
 from src.core.textfold import tr_fold
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.action_repository import ActionRepository
+from src.repositories.alert_repository import AlertRepository
+from src.repositories.case_repository import CaseRepository
+from src.repositories.message_repository import MessageRepository
+from src.repositories.note_repository import NoteRepository
+from src.repositories.user_repository import UserRepository
 
 
 class MemoryService:
-    def __init__(self, repo: Repository) -> None:
-        self.repo = repo
+    def __init__(self, db: DBConnection) -> None:
+        self.messages = MessageRepository(db)
+        self.notes = NoteRepository(db)
+        self.users = UserRepository(db)
+        self.alerts = AlertRepository(db)
+        self.cases = CaseRepository(db)
+        self.actions = ActionRepository(db)
 
     def find_past_interactions(
         self,
@@ -29,7 +40,7 @@ class MemoryService:
         target = tr_fold(account_key).strip()
         if not target or target == "internal":
             return []
-        msgs = self.repo.list_messages(user_id, as_of=as_of, limit=500)
+        msgs = self.messages.list(user_id, as_of=as_of, limit=500)
         matched = [
             {
                 "message_id": m["id"],
@@ -52,7 +63,7 @@ class MemoryService:
         account_key: str,
         as_of: str | None = None,
     ) -> dict[str, Any]:
-        notes = self.repo.list_counterparty_notes(user_id, account_key=account_key, as_of=as_of)
+        notes = self.notes.list_notes(user_id, account_key=account_key, as_of=as_of)
         past = self.find_past_interactions(user_id, account_key=account_key, limit=5, as_of=as_of)
         return {
             "account_key": tr_fold(account_key).strip(),
@@ -70,7 +81,7 @@ class MemoryService:
         comment: str | None = None,
     ) -> dict[str, Any]:
         """Tek hamle geri bildirimi kalıcı tercihe dönüştürür (UC-25)."""
-        event = self.repo.add_feedback(
+        event = self.notes.add_feedback(
             {
                 "user_id": user_id,
                 "target_type": target_type,
@@ -79,29 +90,29 @@ class MemoryService:
                 "comment": comment,
             }
         )
-        profile = self.repo.get_profile(user_id)
+        profile = self.users.get_profile(user_id)
         rules: list[dict[str, Any]] = list(profile.get("feedback_rules", []))
 
         if target_type == "NOTE" and feedback_kind == "WRONG_NOTE":
-            self.repo.update_counterparty_note(user_id, target_id, {"dismissed": True, "user_verified": True})
+            self.notes.update_note(user_id, target_id, {"dismissed": True, "user_verified": True})
         elif target_type == "ALERT" and feedback_kind == "UNNECESSARY_ALERT":
-            alrt = self.repo.dismiss_alert(user_id, target_id)
+            alrt = self.alerts.dismiss(user_id, target_id)
             if alrt:
-                c = self.repo.get_case(user_id, alrt["case_id"])
+                c = self.cases.get(user_id, alrt["case_id"])
                 if c:
                     rules = [r for r in rules if r.get("account_key") != c["account_key"]]
                     rules.append({"account_key": c["account_key"], "effect": "DEMOTE_URGENCY", "comment": comment or "Kullanıcı gereksiz işaretledi"})
-                    self.repo.update_profile(user_id, {"feedback_rules": rules})
+                    self.users.update_profile(user_id, {"feedback_rules": rules})
         elif feedback_kind == "MARK_URGENT":
             case_id = target_id
             if target_type == "ACTION_ITEM":
-                act = self.repo.get_action_item(user_id, target_id)
+                act = self.actions.get(user_id, target_id)
                 if act:
-                    self.repo.update_action_item(user_id, target_id, {"urgency": "CRITICAL", "is_red_line": True})
+                    self.actions.update(user_id, target_id, {"urgency": "CRITICAL", "is_red_line": True})
                     case_id = act["case_id"]
-            c = self.repo.get_case(user_id, case_id)
+            c = self.cases.get(user_id, case_id)
             if c:
-                self.repo.update_case(
+                self.cases.update(
                     user_id,
                     c["id"],
                     {
@@ -112,6 +123,6 @@ class MemoryService:
                 )
                 rules = [r for r in rules if r.get("account_key") != c["account_key"]]
                 rules.append({"account_key": c["account_key"], "effect": "PROMOTE_URGENCY", "comment": comment or "Kullanıcı acil saydı"})
-                self.repo.update_profile(user_id, {"feedback_rules": rules})
+                self.users.update_profile(user_id, {"feedback_rules": rules})
 
         return {"feedback": event, "rules_count": len(rules)}

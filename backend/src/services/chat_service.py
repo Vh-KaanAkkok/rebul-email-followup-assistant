@@ -16,7 +16,12 @@ from typing import Any
 from src.ai.prompts import CHAT_ANSWER_SYSTEM
 from src.ai.provider import get_llm_provider
 from src.core.textfold import tr_fold
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.action_repository import ActionRepository
+from src.repositories.alert_repository import AlertRepository
+from src.repositories.case_repository import CaseRepository
+from src.repositories.chat_repository import ChatRepository
+from src.repositories.note_repository import NoteRepository
 from src.services.briefing_service import BriefingService
 from src.ai.heuristic_analyzer import extract_codes as _extract_codes, extract_explicit_deadline as _extract_explicit_deadline
 from src.services.sla_engine import parse_iso
@@ -29,9 +34,13 @@ _WAITING_QUERY_RE = re.compile(r"(gecikti|sessiz|bekledi[ğg]im|fabrika|planlama
 
 
 class ChatService:
-    def __init__(self, repo: Repository) -> None:
-        self.repo = repo
-        self.briefing = BriefingService(repo)
+    def __init__(self, db: DBConnection) -> None:
+        self.chat = ChatRepository(db)
+        self.cases = CaseRepository(db)
+        self.actions = ActionRepository(db)
+        self.notes = NoteRepository(db)
+        self.alerts = AlertRepository(db)
+        self.briefing = BriefingService(db)
 
     async def handle_message(
         self,
@@ -42,7 +51,7 @@ class ChatService:
         as_of: str | None = None,
         confirm_action_id: str | None = None,
     ) -> dict[str, Any]:
-        self.repo.add_chat_message(user_id=user_id, role="user", content=message)
+        self.chat.add(user_id=user_id, role="user", content=message)
         now_dt = parse_iso(as_of) if as_of else datetime.now(timezone.utc)
         now_str = now_dt.replace(microsecond=0).isoformat()
 
@@ -78,7 +87,7 @@ class ChatService:
                 options = [{"case_id": c["id"], "title": c["title"], "account": c["account_display"]} for c in matched_cases[:5]]
                 opts_text = "\n".join(f"- **{o['title']}**" for o in options)
                 reply = f"Birden fazla açık İş Vakası eşleşti; yanlış işi kapatmamak için hangisini kastettiğinizi seçer misiniz?\n{opts_text}"
-                return self.repo.add_chat_message(
+                return self.chat.add(
                     user_id=user_id,
                     role="assistant",
                     content=reply,
@@ -89,7 +98,7 @@ class ChatService:
                     },
                 )
             reply = "Güncellenecek açık bir İş Vakası bulunamadı. Lütfen müşteri veya sipariş kodunu (örn. PO-4012) belirtin."
-            return self.repo.add_chat_message(user_id=user_id, role="assistant", content=reply)
+            return self.chat.add(user_id=user_id, role="assistant", content=reply)
 
         # 3) Anlık Sorgulama (UC-21) — DB ve Brifing ile %100 tutarlı
         brf = self.briefing.generate_briefing(user_id, period="MORNING", as_of=now_str, save=False)["content"]
@@ -110,7 +119,7 @@ class ChatService:
                         lines.append(f"• **[Benden Beklenen]** {m_act['case_title']} (Hedef: {m_act['deadline_at'][:16].replace('T', ' ')})")
                         citations.append({"message_id": m_act["source_message_id"], "case_id": m_act["case_id"], "quote": m_act["source_quote"]})
                 reply = "\n".join(lines)
-            return self.repo.add_chat_message(user_id=user_id, role="assistant", content=reply, citations=citations)
+            return self.chat.add(user_id=user_id, role="assistant", content=reply, citations=citations)
 
         if _WAITING_QUERY_RE.search(message):
             waiting = brf["waiting_on_others"]
@@ -126,18 +135,18 @@ class ChatService:
                     )
                     citations.append({"message_id": w["source_message_id"], "case_id": w["case_id"], "quote": w["source_quote"]})
                 reply = "\n".join(lines)
-            return self.repo.add_chat_message(user_id=user_id, role="assistant", content=reply, citations=citations)
+            return self.chat.add(user_id=user_id, role="assistant", content=reply, citations=citations)
 
         # Belirli bir Vaka / Müşteri / PO sorgusu
         matched_cases = self._search_cases(user_id, message=message, explicit_case_id=case_id, as_of=now_str)
         if not matched_cases:
             reply = "Bu konuda e-postalarınızda kayıt bulunamadı."
-            return self.repo.add_chat_message(user_id=user_id, role="assistant", content=reply)
+            return self.chat.add(user_id=user_id, role="assistant", content=reply)
 
         c = matched_cases[0]
-        c_msgs = self.repo.list_case_messages(user_id, c["id"], as_of=now_str)
-        c_actions = self.repo.list_action_items(user_id, case_id=c["id"], as_of=now_str)
-        c_notes = self.repo.list_counterparty_notes(user_id, account_key=c["account_key"], as_of=now_str)
+        c_msgs = self.cases.list_messages(user_id, c["id"], as_of=now_str)
+        c_actions = self.actions.list(user_id, case_id=c["id"], as_of=now_str)
+        c_notes = self.notes.list_notes(user_id, account_key=c["account_key"], as_of=now_str)
         citations = [
             {"message_id": m["id"], "case_id": c["id"], "quote": m["body_clean"][:160]}
             for m in c_msgs[-3:]
@@ -155,7 +164,7 @@ class ChatService:
             }
             llm_reply = await provider.generate_text(system=CHAT_ANSWER_SYSTEM, user=json.dumps(ctx, ensure_ascii=False, default=lambda o: o.model_dump() if hasattr(o, "model_dump") else str(o)))
             if llm_reply:
-                return self.repo.add_chat_message(user_id=user_id, role="assistant", content=llm_reply.strip(), citations=citations)
+                return self.chat.add(user_id=user_id, role="assistant", content=llm_reply.strip(), citations=citations)
 
         open_a = [a for a in c_actions if a["state"] != "CLOSED"]
         lines = [
@@ -170,7 +179,7 @@ class ChatService:
             lines.append("Bu vakada açık bekleyen aksiyon yok.")
         if c_notes:
             lines.append(f"Muhatap Notu: {c_notes[0]['insight_text']}")
-        return self.repo.add_chat_message(user_id=user_id, role="assistant", content="\n".join(lines), citations=citations)
+        return self.chat.add(user_id=user_id, role="assistant", content="\n".join(lines), citations=citations)
 
     def _find_target_cases_for_update(
         self,
@@ -181,7 +190,7 @@ class ChatService:
         as_of: str,
     ) -> list[dict[str, Any]]:
         if explicit_case_id:
-            c = self.repo.get_case(user_id, explicit_case_id)
+            c = self.cases.get(user_id, explicit_case_id)
             return [c] if c else []
         return self._search_cases(user_id, message=message, explicit_case_id=None, as_of=as_of, active_only=True)
 
@@ -195,10 +204,10 @@ class ChatService:
         active_only: bool = False,
     ) -> list[dict[str, Any]]:
         if explicit_case_id:
-            c = self.repo.get_case(user_id, explicit_case_id)
+            c = self.cases.get(user_id, explicit_case_id)
             return [c] if c else []
 
-        cases = self.repo.list_cases(user_id, status="ACTIVE" if active_only else None, as_of=as_of)
+        cases = self.cases.list(user_id, status="ACTIVE" if active_only else None, as_of=as_of)
         codes = _extract_codes(message)
         if codes:
             code_set = set(codes)
@@ -238,17 +247,17 @@ class ChatService:
         is_postpone: bool,
     ) -> dict[str, Any]:
         cid = case_ids[0]
-        case = self.repo.get_case(user_id, cid)
+        case = self.cases.get(user_id, cid)
         if not case:
-            return self.repo.add_chat_message(user_id=user_id, role="assistant", content="İlgili İş Vakası bulunamadı.")
+            return self.chat.add(user_id=user_id, role="assistant", content="İlgili İş Vakası bulunamadı.")
 
         now_str = now_dt.replace(microsecond=0).isoformat()
-        open_actions = self.repo.list_action_items(user_id, case_id=cid, states=["OPEN", "ACKNOWLEDGED_IN_PROGRESS", "ASK_USER"])
+        open_actions = self.actions.list(user_id, case_id=cid, states=["OPEN", "ACKNOWLEDGED_IN_PROGRESS", "ASK_USER"])
 
         if is_postpone:
             new_dl = _extract_explicit_deadline(message, now_dt) or (now_dt + timedelta(days=5))
             for a in open_actions:
-                self.repo.update_action_item(
+                self.actions.update(
                     user_id,
                     a["id"],
                     {
@@ -258,12 +267,12 @@ class ChatService:
                         "state": "OPEN",
                     },
                 )
-            self.repo.resolve_alerts_for_case(user_id, cid, status="RESOLVED")
+            self.alerts.resolve_for_case(user_id, cid, status="RESOLVED")
             reply = (
                 f"**{case['title']}** için hedef tarih kullanıcı beyanıyla (e-posta dışı) "
                 f"**{new_dl.strftime('%d.%m.%Y %H:%M')}** olarak güncellendi. Uyarı sayaçları yeni tarihe göre sıfırlandı."
             )
-            return self.repo.add_chat_message(user_id=user_id, role="assistant", content=reply)
+            return self.chat.add(user_id=user_id, role="assistant", content=reply)
 
         reason = (
             f"Kullanıcı beyanı (e-posta dışı iptal): {message[:120]}"
@@ -271,17 +280,17 @@ class ChatService:
             else f"Kullanıcı beyanı (e-posta dışı tamamlandı): {message[:120]}"
         )
         for a in open_actions:
-            self.repo.update_action_item(
+            self.actions.update(
                 user_id,
                 a["id"],
                 {"state": "CLOSED", "closed_at": now_str, "closed_reason": reason},
             )
-        self.repo.update_case(user_id, cid, {"status": "CLOSED", "closed_reason": reason})
-        self.repo.resolve_alerts_for_case(user_id, cid, status="RESOLVED")
+        self.cases.update(user_id, cid, {"status": "CLOSED", "closed_reason": reason})
+        self.alerts.resolve_for_case(user_id, cid, status="RESOLVED")
 
         label = "iptal edildi ve kapatıldı" if is_cancel else "tamamlandı olarak kapatıldı"
         reply = (
             f"**{case['title']}** kullanıcı beyanıyla (e-posta dışı) **{label}**. "
             f"Sonraki brifing ve hatırlatmalarda tekrar karşınıza çıkmayacak."
         )
-        return self.repo.add_chat_message(user_id=user_id, role="assistant", content=reply)
+        return self.chat.add(user_id=user_id, role="assistant", content=reply)

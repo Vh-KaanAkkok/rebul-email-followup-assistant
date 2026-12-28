@@ -7,14 +7,21 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.action_repository import ActionRepository
+from src.repositories.alert_repository import AlertRepository
+from src.repositories.briefing_repository import BriefingRepository
+from src.repositories.case_repository import CaseRepository
 from src.services.sla_engine import SLAEngine, parse_iso
 
 
 class BriefingService:
-    def __init__(self, repo: Repository) -> None:
-        self.repo = repo
-        self.sla = SLAEngine(repo)
+    def __init__(self, db: DBConnection) -> None:
+        self.cases = CaseRepository(db)
+        self.actions = ActionRepository(db)
+        self.alerts = AlertRepository(db)
+        self.briefings = BriefingRepository(db)
+        self.sla = SLAEngine(db)
 
     def generate_briefing(
         self,
@@ -32,12 +39,12 @@ class BriefingService:
         # Deterministik SLA kontrolünü o an için çalıştır
         self.sla.evaluate_user(user_id, as_of=now_dt)
 
-        cases = {c["id"]: c for c in self.repo.list_cases(user_id, as_of=now_str)}
-        open_actions = self.repo.list_action_items(
+        cases = {c["id"]: c for c in self.cases.list(user_id, as_of=now_str)}
+        open_actions = self.actions.list(
             user_id, states=["OPEN", "ACKNOWLEDGED_IN_PROGRESS", "ASK_USER"], as_of=now_str
         )
-        closed_actions = self.repo.list_action_items(user_id, states=["CLOSED"], as_of=now_str)
-        active_alerts = self.repo.list_alerts(user_id, status="ACTIVE", as_of=now_str)
+        closed_actions = self.actions.list(user_id, states=["CLOSED"], as_of=now_str)
+        active_alerts = self.alerts.list(user_id, status="ACTIVE", as_of=now_str)
 
         urgent_risks: list[dict[str, Any]] = []
         expected_from_me: list[dict[str, Any]] = []
@@ -154,5 +161,5 @@ class BriefingService:
         }
 
         if save:
-            return self.repo.save_briefing(user_id=user_id, period=period, as_of=now_str, content=content)
+            return self.briefings.save(user_id=user_id, period=period, as_of=now_str, content=content)
         return {"id": None, "user_id": user_id, "period": period, "as_of": now_str, "content": content}

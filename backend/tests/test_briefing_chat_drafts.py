@@ -13,8 +13,8 @@ from tests.conftest import run
 
 
 def test_uc19_uc27_consecutive_grounded_briefings(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
-    brf_svc = BriefingService(test_repo)
+    ing = IngestionService(test_repo.db)
+    brf_svc = BriefingService(test_repo.db)
     uid = yasemin_user["id"]
 
     run(ing.ingest_email(uid, EmailIngestRequest(
@@ -38,15 +38,15 @@ def test_uc19_uc27_consecutive_grounded_briefings(test_repo, yasemin_user):
         # Zorunlu Grounding: her maddenin gerçek source_message_id'si olmalı
         for item in urgents:
             assert item["source_message_id"]
-            assert test_repo.get_message(uid, item["source_message_id"]) is not None
+            assert test_repo.messages.get(uid, item["source_message_id"]) is not None
 
-    assert len(test_repo.list_briefings(uid)) == 3
+    assert len(test_repo.briefings.list(uid)) == 3
 
 
 def test_uc20_uc21_chat_off_email_closure_ambiguity_and_qa(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
-    chat = ChatService(test_repo)
-    brf_svc = BriefingService(test_repo)
+    ing = IngestionService(test_repo.db)
+    chat = ChatService(test_repo.db)
+    brf_svc = BriefingService(test_repo.db)
     uid = yasemin_user["id"]
 
     r1 = run(ing.ingest_email(uid, EmailIngestRequest(
@@ -78,20 +78,20 @@ def test_uc20_uc21_chat_off_email_closure_ambiguity_and_qa(test_repo, yasemin_us
     r_amb = run(chat.handle_message(uid, message="Zara işi iptal oldu", as_of="2026-12-26T10:05:00+00:00"))
     assert r_amb["pending_clarification"] is not None
     assert len(r_amb["pending_clarification"]["options"]) == 2
-    assert test_repo.get_case(uid, r1["case_ids"][0])["status"] == "ACTIVE"
-    assert test_repo.get_case(uid, r2["case_ids"][0])["status"] == "ACTIVE"
+    assert test_repo.cases.get(uid, r1["case_ids"][0])["status"] == "ACTIVE"
+    assert test_repo.cases.get(uid, r2["case_ids"][0])["status"] == "ACTIVE"
 
     # UC-20 Kesin kapatma: PO-4099 iptal -> kapanmalı ve sonraki brifingde görünmemeli!
     run(chat.handle_message(uid, message="Zara PO-4099 işi iptal oldu", as_of="2026-12-26T10:10:00+00:00"))
-    assert test_repo.get_case(uid, r2["case_ids"][0])["status"] == "CLOSED"
+    assert test_repo.cases.get(uid, r2["case_ids"][0])["status"] == "CLOSED"
     next_brf = brf_svc.generate_briefing(uid, period="NOON", as_of="2026-12-26T13:00:00+00:00", save=False)["content"]
     assert all(x["case_id"] != r2["case_ids"][0] for x in next_brf["expected_from_me"])
 
 
 def test_uc23_uc24_uc25_counterparty_notes_hitl_draft_and_verified_lock(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
-    drafts = DraftService(test_repo)
-    mem = MemoryService(test_repo)
+    ing = IngestionService(test_repo.db)
+    drafts = DraftService(test_repo.db)
+    mem = MemoryService(test_repo.db)
     uid = yasemin_user["id"]
 
     # Geçmiş olumsuz tepki -> otomatik kaynaklı Muhatap Notu çıkarılmalı (UC-23)
@@ -103,7 +103,7 @@ def test_uc23_uc24_uc25_counterparty_notes_hitl_draft_and_verified_lock(test_rep
         body_text="This is the third time I am asking for a concrete date. Unacceptable delay!",
         sent_at="2026-10-14T09:00:00+00:00",
     )))
-    notes = test_repo.list_counterparty_notes(uid, account_key="zara")
+    notes = test_repo.notes.list_notes(uid, account_key="zara")
     assert len(notes) == 1
     assert notes[0]["source_message_id"] == r_esc["message_id"]
 
@@ -115,17 +115,17 @@ def test_uc23_uc24_uc25_counterparty_notes_hitl_draft_and_verified_lock(test_rep
 
     # UC-25: Kullanıcı notu sildiğinde (WRONG_NOTE), aynı kaynaktan tekrar yazılmamalı!
     mem.apply_feedback(uid, target_type="NOTE", target_id=notes[0]["id"], feedback_kind="WRONG_NOTE")
-    assert test_repo.list_counterparty_notes(uid, account_key="zara") == []
+    assert test_repo.notes.list_notes(uid, account_key="zara") == []
 
     # LLM aynı notu tekrar üretmeye çalışsa bile ezilmemeli
-    test_repo.create_counterparty_note({
+    test_repo.notes.create_note({
         "user_id": uid,
         "account_key": "zara",
         "category": "SENSITIVITY",
         "insight_text": notes[0]["insight_text"],
         "source_message_id": r_esc["message_id"],
     })
-    assert test_repo.list_counterparty_notes(uid, account_key="zara") == []
+    assert test_repo.notes.list_notes(uid, account_key="zara") == []
 
     # Mimari güvenlik kontrolü (ADR-0004): Kod tabanında Mail.Send veya sendMail olmamalı!
     app_root = Path(__file__).resolve().parents[1] / "src"

@@ -5,9 +5,10 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from src.api.deps import get_current_user, get_repo
+from src.api.deps import get_current_user, get_db_connection
 from src.core.exceptions import NotFoundError
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.draft_repository import DraftRepository
 from src.schemas.drafts import (
     DraftGenerateRequest,
     DraftGenerateResponse,
@@ -23,10 +24,10 @@ router = APIRouter(prefix="/drafts", tags=["drafts"])
 async def generate_draft(
     req: DraftGenerateRequest,
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
     try:
-        draft = await DraftService(repo).generate_draft(
+        draft = await DraftService(db).generate_draft(
             user["id"],
             case_id=req.case_id,
             action_item_id=req.action_item_id,
@@ -43,9 +44,9 @@ def update_draft(
     draft_id: str,
     req: DraftUpdateRequest,
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
-    updated = repo.update_draft(user["id"], draft_id, req.model_dump(exclude_none=True))
+    updated = DraftRepository(db).update(user["id"], draft_id, req.model_dump(exclude_none=True))
     if not updated:
         raise NotFoundError("Taslak bulunamadı.", context={"draft_id": draft_id})
     return {"draft": updated}

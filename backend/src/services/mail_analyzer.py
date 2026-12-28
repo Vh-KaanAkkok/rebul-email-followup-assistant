@@ -18,7 +18,9 @@ from src.ai.heuristic_analyzer import heuristic_analyze_email
 from src.ai.prompts import MAIL_ANALYSIS_SYSTEM
 from src.ai.provider import get_llm_provider
 from src.core.textfold import tr_fold
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.action_repository import ActionRepository
+from src.repositories.case_repository import CaseRepository
 from src.domain.analysis_models import MailAnalysisResult
 
 logger = logging.getLogger(__name__)
@@ -43,8 +45,9 @@ def _matches_vip(account_key: str, account_display: str, sender_domain: str, vip
 
 
 class MailAnalyzer:
-    def __init__(self, repo: Repository) -> None:
-        self.repo = repo
+    def __init__(self, db: DBConnection) -> None:
+        self.cases = CaseRepository(db)
+        self.actions = ActionRepository(db)
 
     async def analyze(
         self,
@@ -71,7 +74,7 @@ class MailAnalyzer:
             )
 
         if result is None:
-            conv_cases = self.repo.find_cases_by_conversation(user_id, msg.get("conversation_id") or "")
+            conv_cases = self.cases.find_by_conversation(user_id, msg.get("conversation_id") or "")
             result = heuristic_analyze_email(
                 profile=profile,
                 msg=msg,
@@ -97,7 +100,7 @@ class MailAnalyzer:
         # hangi alt aksiyona yanıt / ara yanıt / kapanış geldiğini doğru bilsin!
         compact_cases = []
         for c in all_cases[:35]:
-            open_acts = self.repo.list_action_items(
+            open_acts = self.actions.list(
                 user_id, case_id=c["id"], states=["OPEN", "ACKNOWLEDGED_IN_PROGRESS", "ASK_USER"]
             )
             compact_cases.append(

@@ -12,7 +12,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from src.core.config import settings
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.action_repository import ActionRepository
+from src.repositories.alert_repository import AlertRepository
+from src.repositories.case_repository import CaseRepository
+from src.repositories.user_repository import UserRepository
 
 
 def parse_iso(ts: str) -> datetime:
@@ -86,20 +90,23 @@ def compute_next_checkpoint(start_dt: datetime, deadline_dt: datetime, *, stage:
 
 
 class SLAEngine:
-    def __init__(self, repo: Repository) -> None:
-        self.repo = repo
+    def __init__(self, db: DBConnection) -> None:
+        self.users = UserRepository(db)
+        self.actions = ActionRepository(db)
+        self.cases = CaseRepository(db)
+        self.alerts = AlertRepository(db)
 
     def evaluate_user(self, user_id: str, *, as_of: str | datetime | None = None) -> dict[str, Any]:
         """Belirtilen an (`as_of`) için 3 aşamalı SLA, sessizlik ve uyku (DORMANT) kurallarını yürütür."""
         now_dt = parse_iso(as_of) if isinstance(as_of, str) else (as_of or datetime.now(timezone.utc))
         now_str = now_dt.replace(microsecond=0).isoformat()
-        profile = self.repo.get_profile(user_id)
+        profile = self.users.get_profile(user_id)
         allowed_days = set(profile.get("work_days", [0, 1, 2, 3, 4]))
 
         # Hafta sonu / mesai dışı sessiz koruma (kırmızı çizgi aşımı hariç)
         is_workday = now_dt.weekday() in allowed_days
 
-        open_actions = self.repo.list_action_items(
+        open_actions = self.actions.list(
             user_id,
             states=["OPEN", "ACKNOWLEDGED_IN_PROGRESS", "ASK_USER"],
             as_of=now_str,
@@ -134,7 +141,7 @@ class SLAEngine:
                 # Mail dışı kapanış (telefon/Teams) kontrol sorusu (UC-20 / fikirlerim.md)
                 new_state = "ASK_USER"
 
-            self.repo.update_action_item(
+            self.actions.update(
                 user_id,
                 act["id"],
                 {
@@ -146,7 +153,7 @@ class SLAEngine:
             )
             updated_actions += 1
 
-            case = self.repo.get_case(user_id, act["case_id"])
+            case = self.cases.get(user_id, act["case_id"])
             case_title = case["title"] if case else act["description"][:80]
 
             # Aşama 2 (son 1/3 dilim) ve Aşama 3 (deadline / SLA aşımı) somut Uyarı üretir
@@ -167,7 +174,7 @@ class SLAEngine:
                         f"{silent_days} gündür {status_tag}{extra_q}"
                     )
 
-                alrt = self.repo.create_alert(
+                alrt = self.alerts.create(
                     {
                         "user_id": user_id,
                         "case_id": act["case_id"],
@@ -187,14 +194,14 @@ class SLAEngine:
         # 21 gün hareketsiz + tüm aksiyonları kapalı Vakaları DORMANT yap (UC-18)
         dormant_count = 0
         idle_limit = timedelta(days=int(settings.DORMANT_IDLE_DAYS))
-        for c in self.repo.list_cases(user_id, status="ACTIVE"):
-            c_open = self.repo.list_action_items(
+        for c in self.cases.list(user_id, status="ACTIVE"):
+            c_open = self.actions.list(
                 user_id, case_id=c["id"], states=["OPEN", "ACKNOWLEDGED_IN_PROGRESS", "ASK_USER"]
             )
             if not c_open:
                 last_dt = parse_iso(c["last_activity_at"])
                 if (now_dt - last_dt) >= idle_limit:
-                    self.repo.update_case(user_id, c["id"], {"status": "DORMANT"})
+                    self.cases.update(user_id, c["id"], {"status": "DORMANT"})
                     dormant_count += 1
 
         return {
@@ -210,7 +217,7 @@ class SLAEngine:
         now_str = now_dt.replace(microsecond=0).isoformat()
         min_days = int(settings.AGING_FORGOTTEN_DAYS)
 
-        open_actions = self.repo.list_action_items(
+        open_actions = self.actions.list(
             user_id, states=["OPEN", "ACKNOWLEDGED_IN_PROGRESS", "ASK_USER"], as_of=now_str
         )
         items: list[dict[str, Any]] = []
@@ -218,7 +225,7 @@ class SLAEngine:
             age_days = (now_dt - parse_iso(act["start_at"])).total_seconds() / 86400.0
             if age_days < min_days:
                 continue
-            case = self.repo.get_case(user_id, act["case_id"])
+            case = self.cases.get(user_id, act["case_id"])
             priority = case["priority_score"] if case else 50
             # Öncelik + FIFO yaşlanma bileşik skoru
             fifo_score = round(priority + min(age_days * 3.0, 60.0), 1)

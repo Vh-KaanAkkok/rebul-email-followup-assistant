@@ -31,7 +31,7 @@ def test_centralized_exception_responses(api_client):
 
 def test_typed_router_response_models_and_openapi(test_repo, api_client):
     client, headers = api_client
-    run(seed_demo_data(test_repo))
+    run(seed_demo_data(test_repo.db))
 
     assert client.get("/api/v1/health").status_code == 200
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 200

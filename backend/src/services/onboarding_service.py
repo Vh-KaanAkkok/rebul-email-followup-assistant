@@ -11,7 +11,11 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.case_repository import CaseRepository
+from src.repositories.message_repository import MessageRepository
+from src.repositories.note_repository import NoteRepository
+from src.repositories.user_repository import UserRepository
 from src.services.sla_engine import SLAEngine
 
 
@@ -23,12 +27,16 @@ def _detect_lang(text: str) -> str:
 
 
 class OnboardingService:
-    def __init__(self, repo: Repository) -> None:
-        self.repo = repo
+    def __init__(self, db: DBConnection) -> None:
+        self.db = db
+        self.users = UserRepository(db)
+        self.messages = MessageRepository(db)
+        self.cases = CaseRepository(db)
+        self.notes = NoteRepository(db)
 
     def run_onboarding(self, user_id: str, *, as_of: str | None = None) -> dict[str, Any]:
-        profile = self.repo.get_profile(user_id)
-        msgs = self.repo.list_messages(user_id, as_of=as_of, limit=1000)
+        profile = self.users.get_profile(user_id)
+        msgs = self.messages.list(user_id, as_of=as_of, limit=1000)
 
         ext_counts: Counter[str] = Counter()
         internal_counts: Counter[str] = Counter()
@@ -54,7 +62,7 @@ class OnboardingService:
 
         suggested_vips = [acc for acc, _ in ext_counts.most_common(5)]
         existing_vips = profile.get("vip_accounts", [])
-        self.repo.update_profile(
+        self.users.update_profile(
             user_id,
             {
                 "tone_samples": tone_samples,
@@ -63,10 +71,10 @@ class OnboardingService:
             },
         )
 
-        sla_res = SLAEngine(self.repo).evaluate_user(user_id, as_of=as_of)
-        aging = SLAEngine(self.repo).list_aging_forgotten(user_id, as_of=as_of)
-        open_cases = self.repo.list_cases(user_id, status="ACTIVE", as_of=as_of)
-        notes = self.repo.list_counterparty_notes(user_id, as_of=as_of)
+        sla_res = SLAEngine(self.db).evaluate_user(user_id, as_of=as_of)
+        aging = SLAEngine(self.db).list_aging_forgotten(user_id, as_of=as_of)
+        open_cases = self.cases.list(user_id, status="ACTIVE", as_of=as_of)
+        notes = self.notes.list_notes(user_id, as_of=as_of)
 
         return {
             "scanned_messages": len(msgs),

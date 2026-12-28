@@ -6,10 +6,13 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from src.api.deps import get_current_user, get_repo
+from src.api.deps import get_current_user, get_db_connection
 from src.core.exceptions import NotFoundError
 from src.db.connection import DBConnection
-from src.repositories import Repository
+from src.repositories.case_repository import CaseRepository
+from src.repositories.message_repository import MessageRepository
+from src.repositories.note_repository import NoteRepository
+from src.repositories.user_repository import UserRepository
 from src.schemas.demo import (
     LiveInjectPresetRequest,
     LiveInjectResponse,
@@ -30,7 +33,7 @@ router = APIRouter(prefix="/demo", tags=["demo"])
 async def replay_checkpoint(
     req: ReplayRequest,
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
     uid = user["id"]
     target_as_of = req.as_of
@@ -43,19 +46,21 @@ async def replay_checkpoint(
     if not target_as_of:
         target_as_of = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
-    hist_msgs = repo.list_messages(uid, as_of=target_as_of, limit=1000)
-    profile = repo.get_profile(uid)
+    messages = MessageRepository(db)
+    users = UserRepository(db)
+    hist_msgs = messages.list(uid, as_of=target_as_of, limit=1000)
+    profile = users.get_profile(uid)
 
     mem_db = DBConnection("sqlite:///:memory:")
-    mem_repo = Repository(mem_db)
-    mem_repo.upsert_user(
+    mem_users = UserRepository(mem_db)
+    mem_users.upsert_user(
         user_id=uid,
         email=user["email"],
         full_name=user["full_name"],
         role_profile=user["role_profile"],
         password_hash=user["password_hash"],
     )
-    mem_repo.update_profile(
+    mem_users.update_profile(
         uid,
         {
             "vip_accounts": profile["vip_accounts"],
@@ -67,9 +72,9 @@ async def replay_checkpoint(
         },
     )
 
-    ing = IngestionService(mem_repo)
+    ing = IngestionService(mem_db)
     for m in hist_msgs:
-        atts = repo.list_attachments_for_message(uid, m["id"])
+        atts = messages.list_attachments(uid, m["id"])
         await ing.ingest_email(
             uid,
             EmailIngestRequest(
@@ -96,8 +101,8 @@ async def replay_checkpoint(
             ),
         )
 
-    sla_summary = SLAEngine(mem_repo).evaluate_user(uid, as_of=target_as_of)
-    brf = BriefingService(mem_repo).generate_briefing(uid, period=req.period, as_of=target_as_of, save=False)["content"]
+    sla_summary = SLAEngine(mem_db).evaluate_user(uid, as_of=target_as_of)
+    brf = BriefingService(mem_db).generate_briefing(uid, period=req.period, as_of=target_as_of, save=False)["content"]
     return {
         "checkpoint": cp_meta,
         "as_of": target_as_of,
@@ -105,8 +110,8 @@ async def replay_checkpoint(
         "future_leakage_guaranteed_zero": True,
         "sla_summary": sla_summary,
         "briefing": brf,
-        "cases": mem_repo.list_cases(uid),
-        "counterparty_notes": mem_repo.list_counterparty_notes(uid),
+        "cases": CaseRepository(mem_db).list(uid),
+        "counterparty_notes": NoteRepository(mem_db).list_notes(uid),
     }
 
 
@@ -114,14 +119,14 @@ async def replay_checkpoint(
 async def live_inject(
     req: LiveInjectPresetRequest,
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
     uid = user["id"]
     now_str = req.as_of or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     mail = live_injection_preset(req.preset, now_str)
-    res = await IngestionService(repo).ingest_email(uid, mail)
+    res = await IngestionService(db).ingest_email(uid, mail)
     draft = None
     if res.get("case_ids"):
         kind = "CUSTOMER_REPLY" if req.preset in {"impatient_vip", "factory_delay"} else "QUICK_ACK"
-        draft = await DraftService(repo).generate_draft(uid, case_id=res["case_ids"][0], draft_kind=kind)
+        draft = await DraftService(db).generate_draft(uid, case_id=res["case_ids"][0], draft_kind=kind)
     return {"injected_mail": mail.model_dump(), "ingestion": res, "suggested_draft": draft}

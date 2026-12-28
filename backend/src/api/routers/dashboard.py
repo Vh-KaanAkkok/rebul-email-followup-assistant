@@ -6,8 +6,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from src.api.deps import get_current_user, get_repo
-from src.repositories import Repository
+from src.api.deps import get_current_user, get_db_connection
+from src.db.connection import DBConnection
+from src.repositories.briefing_repository import BriefingRepository
+from src.repositories.case_repository import CaseRepository
+from src.repositories.note_repository import NoteRepository
 from src.schemas.briefings import DashboardResponse
 from src.services.briefing_service import BriefingService
 from src.services.demo_seed import REPLAY_CHECKPOINTS
@@ -20,11 +23,11 @@ def dashboard(
     as_of: str | None = Query(default=None),
     period: str = Query(default="MORNING"),
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
     uid = user["id"]
     now_str = as_of or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-    brf = BriefingService(repo).generate_briefing(uid, period=period, as_of=now_str, save=False)["content"]
+    brf = BriefingService(db).generate_briefing(uid, period=period, as_of=now_str, save=False)["content"]
     return {
         "as_of": now_str,
         "user": {
@@ -46,8 +49,8 @@ def dashboard(
             "tomorrow_priorities": brf["tomorrow_priorities"],
             "aging_forgotten": brf["aging_forgotten"],
         },
-        "cases": repo.list_cases(uid, as_of=now_str),
-        "counterparty_notes": repo.list_counterparty_notes(uid, as_of=now_str),
-        "briefing_history": repo.list_briefings(uid, limit=6),
+        "cases": CaseRepository(db).list(uid, as_of=now_str),
+        "counterparty_notes": NoteRepository(db).list_notes(uid, as_of=now_str),
+        "briefing_history": BriefingRepository(db).list(uid, limit=6),
         "checkpoints": REPLAY_CHECKPOINTS,
     }

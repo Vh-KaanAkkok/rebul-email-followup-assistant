@@ -10,15 +10,22 @@ from typing import Any
 
 from src.ai.prompts import DRAFT_GENERATION_SYSTEM
 from src.ai.provider import get_llm_provider
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.action_repository import ActionRepository
+from src.repositories.case_repository import CaseRepository
+from src.repositories.draft_repository import DraftRepository
+from src.repositories.user_repository import UserRepository
 from src.services.memory_service import MemoryService
 from src.services.onboarding_service import _detect_lang
 
 
 class DraftService:
-    def __init__(self, repo: Repository) -> None:
-        self.repo = repo
-        self.memory = MemoryService(repo)
+    def __init__(self, db: DBConnection) -> None:
+        self.cases = CaseRepository(db)
+        self.users = UserRepository(db)
+        self.actions = ActionRepository(db)
+        self.drafts = DraftRepository(db)
+        self.memory = MemoryService(db)
 
     async def generate_draft(
         self,
@@ -30,16 +37,16 @@ class DraftService:
         extra_instruction: str | None = None,
         as_of: str | None = None,
     ) -> dict[str, Any]:
-        case = self.repo.get_case(user_id, case_id)
+        case = self.cases.get(user_id, case_id)
         if not case:
             raise ValueError("İş Vakası bulunamadı.")
 
-        profile = self.repo.get_profile(user_id)
-        user = self.repo.get_user_by_id(user_id)
+        profile = self.users.get_profile(user_id)
+        user = self.users.get_user_by_id(user_id)
         user_name = user["full_name"] if user else "Ekip"
 
-        msgs = self.repo.list_case_messages(user_id, case_id, as_of=as_of)
-        actions = self.repo.list_action_items(user_id, case_id=case_id, as_of=as_of)
+        msgs = self.cases.list_messages(user_id, case_id, as_of=as_of)
+        actions = self.actions.list(user_id, case_id=case_id, as_of=as_of)
         target_action = next((a for a in actions if a["id"] == action_item_id), None) or (actions[0] if actions else None)
 
         # Muhatap Notları + geçmiş yazışma sorgusu (pazarlama_poc deseni!)
@@ -124,7 +131,7 @@ class DraftService:
                 tone_examples=tone_examples,
             )
 
-        return self.repo.create_draft(
+        return self.drafts.create(
             {
                 "user_id": user_id,
                 "case_id": case_id,

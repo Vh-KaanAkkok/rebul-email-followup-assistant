@@ -15,9 +15,15 @@ from pathlib import Path
 from typing import Any
 
 from src.core.config import settings
+from src.db.connection import DBConnection
 from src.core.mailaddr import account_key_from_domain, domain_matches, email_domain, extract_email
 from src.core.textfold import tr_fold
-from src.repositories import Repository
+from src.repositories.action_repository import ActionRepository
+from src.repositories.alert_repository import AlertRepository
+from src.repositories.case_repository import CaseRepository
+from src.repositories.message_repository import MessageRepository
+from src.repositories.note_repository import NoteRepository
+from src.repositories.user_repository import UserRepository
 from src.domain.analysis_models import TopicAnalysis
 from src.schemas.ingest import EmailIngestRequest
 from src.integrations.attachment_extractor import compute_sha256, extract_attachment
@@ -27,13 +33,19 @@ from src.services.sla_engine import add_working_hours, compute_next_checkpoint, 
 
 
 class IngestionService:
-    def __init__(self, repo: Repository) -> None:
-        self.repo = repo
-        self.analyzer = MailAnalyzer(repo)
+    def __init__(self, db: DBConnection) -> None:
+        self.db = db
+        self.users = UserRepository(db)
+        self.messages = MessageRepository(db)
+        self.cases = CaseRepository(db)
+        self.actions = ActionRepository(db)
+        self.notes = NoteRepository(db)
+        self.alerts = AlertRepository(db)
+        self.analyzer = MailAnalyzer(db)
 
     async def ingest_email(self, user_id: str, req: EmailIngestRequest) -> dict[str, Any]:
-        profile = self.repo.get_profile(user_id)
-        user = self.repo.get_user_by_id(user_id)
+        profile = self.users.get_profile(user_id)
+        user = self.users.get_user_by_id(user_id)
         user_email = profile["user_email"].lower()
 
         # 1) Hariç tutma kontrolü (UC-04: Kişisel / İK / Gizli klasör veya gönderen)
@@ -47,7 +59,7 @@ class IngestionService:
         internet_id = req.internet_message_id or (
             "gen:" + hashlib.sha1(f"{req.sender}|{req.subject}|{req.sent_at}|{req.body_text[:120]}".encode()).hexdigest()[:24]
         )
-        existing = self.repo.get_message_by_internet_id(user_id, internet_id)
+        existing = self.messages.get_by_internet_id(user_id, internet_id)
         if existing:
             return {"status": "duplicate", "message_id": existing["id"]}
 
@@ -72,7 +84,7 @@ class IngestionService:
         if cleaned.external_links:
             warnings.append(f"Harici bulut bağlantısı tespit edildi ({', '.join(cleaned.external_links[:2])}) — manuel kontrol önerilir.")
 
-        msg = self.repo.insert_message(
+        msg = self.messages.insert(
             {
                 "user_id": user_id,
                 "internet_message_id": internet_id,
@@ -105,7 +117,7 @@ class IngestionService:
         attachment_texts, att_warnings = self._process_attachments(user_id, msg["id"], req.attachments)
         warnings.extend(att_warnings)
         if warnings:
-            self.repo.db.execute("UPDATE messages SET manual_check_warning = ? WHERE id = ?", (" | ".join(warnings), msg["id"]))
+            self.db.execute("UPDATE messages SET manual_check_warning = ? WHERE id = ?", (" | ".join(warnings), msg["id"]))
 
         # 5) Arşiv klasörü, bülten ve OOO hızlı kontrolü
         if tr_fold(req.folder) in {"archive", "arsiv", "tamamlandi", "completed", "closed"} and profile.get("archive_folders_mean_closed", True):
@@ -118,7 +130,7 @@ class IngestionService:
 
         # 6) Semantik Analiz — Azure GPT-5.4 (birincil) veya çevrimdışı yedek
         combined_text = cleaned.body_clean + ("\n\n" + "\n\n".join(attachment_texts) if attachment_texts else "")
-        all_cases = self.repo.list_cases(user_id, status="ACTIVE") + self.repo.list_cases(user_id, status="DORMANT")
+        all_cases = self.cases.list(user_id, status="ACTIVE") + self.cases.list(user_id, status="DORMANT")
         analysis = await self.analyzer.analyze(
             user_id=user_id,
             user=user,
@@ -143,7 +155,7 @@ class IngestionService:
         for topic in analysis.topics:
             case = self._upsert_case(user_id=user_id, msg=msg, topic=topic, warnings=warnings)
             created_cases.append(case["id"])
-            self.repo.link_case_message(user_id=user_id, case_id=case["id"], message_id=msg["id"], link_reason=topic.link_reason)
+            self.cases.link_message(user_id=user_id, case_id=case["id"], message_id=msg["id"], link_reason=topic.link_reason)
             act_ids, alrt_ids = self._apply_actions_and_alerts(
                 user_id=user_id, profile=profile, msg=msg, case=case, topic=topic, sent_dt=sent_dt
             )
@@ -152,9 +164,9 @@ class IngestionService:
 
         # 8) Kişisel Muhatap Notu (UC-23)
         if analysis.counterparty_note and analysis.counterparty_note.insight_text and created_cases:
-            primary_case = self.repo.get_case(user_id, created_cases[0])
+            primary_case = self.cases.get(user_id, created_cases[0])
             if primary_case and primary_case["account_key"] != "internal":
-                self.repo.create_counterparty_note(
+                self.notes.create_note(
                     {
                         "user_id": user_id,
                         "account_key": primary_case["account_key"],
@@ -183,9 +195,9 @@ class IngestionService:
         for att in attachments:
             raw_bytes = base64.b64decode(att.content_base64) if att.content_base64 else (att.text_override or "").encode("utf-8")
             digest = compute_sha256(raw_bytes)
-            cached = self.repo.find_attachment_by_hash(user_id, digest)
+            cached = self.messages.find_attachment_by_hash(user_id, digest)
             if cached:
-                self.repo.insert_attachment(
+                self.messages.insert_attachment(
                     {
                         "user_id": user_id, "message_id": message_id, "file_name": att.filename,
                         "file_type": cached["file_type"], "mime_type": att.content_type,
@@ -199,7 +211,7 @@ class IngestionService:
 
             if att.text_override is not None and not att.content_base64:
                 is_scan = "taranmis" in tr_fold(att.filename) or "scan" in tr_fold(att.filename)
-                self.repo.insert_attachment(
+                self.messages.insert_attachment(
                     {
                         "user_id": user_id, "message_id": message_id, "file_name": att.filename,
                         "file_type": "pdf" if att.filename.lower().endswith(".pdf") else "text",
@@ -214,7 +226,7 @@ class IngestionService:
 
             ext = extract_attachment(att.filename, raw_bytes, att.content_type, is_inline=att.is_inline)
             storage_path = self._store_binary(user_id, digest, att.filename, raw_bytes) if ext.status != "SKIPPED" else None
-            self.repo.insert_attachment(
+            self.messages.insert_attachment(
                 {
                     "user_id": user_id, "message_id": message_id, "file_name": ext.filename,
                     "file_type": ext.file_type, "mime_type": att.content_type, "storage_path": storage_path,
@@ -238,24 +250,24 @@ class IngestionService:
         return str(dest)
 
     def _handle_ooo(self, user_id: str, msg: dict[str, Any], delegate: str | None) -> None:
-        cases = self.repo.find_cases_by_conversation(user_id, msg.get("conversation_id") or "")
+        cases = self.cases.find_by_conversation(user_id, msg.get("conversation_id") or "")
         if not cases:
-            for act in self.repo.list_action_items(user_id, states=["OPEN", "ACKNOWLEDGED_IN_PROGRESS"]):
+            for act in self.actions.list(user_id, states=["OPEN", "ACKNOWLEDGED_IN_PROGRESS"]):
                 if msg["sender_email"] and msg["sender_email"] in tr_fold(act["waiting_on"]):
-                    c = self.repo.get_case(user_id, act["case_id"])
+                    c = self.cases.get(user_id, act["case_id"])
                     if c:
                         cases.append(c)
         for c in cases:
             reason = f"Out of Office bildirimi (Vekil: {delegate})" if delegate else "Out of Office bildirimi"
-            self.repo.link_case_message(user_id=user_id, case_id=c["id"], message_id=msg["id"], link_reason=reason)
+            self.cases.link_message(user_id=user_id, case_id=c["id"], message_id=msg["id"], link_reason=reason)
             note = f"{msg['sender']} ofis dışında" + (f" (Vekil: {delegate})" if delegate else "")
-            self.repo.update_case(user_id, c["id"], {"summary": (c["summary"] + f"\n[Bilgi] {note}").strip()})
+            self.cases.update(user_id, c["id"], {"summary": (c["summary"] + f"\n[Bilgi] {note}").strip()})
 
     def _upsert_case(self, *, user_id: str, msg: dict[str, Any], topic: TopicAnalysis, warnings: list[str]) -> dict[str, Any]:
         reasons = self._priority_reasons(topic)
         score = self._priority_score(topic)
         if topic.matched_case_id:
-            existing = self.repo.get_case(user_id, topic.matched_case_id)
+            existing = self.cases.get(user_id, topic.matched_case_id)
             if existing:
                 patch: dict[str, Any] = {
                     "extracted_codes": sorted(set(existing["extracted_codes"]) | set(topic.codes)),
@@ -269,9 +281,9 @@ class IngestionService:
                 if warnings:
                     patch["has_manual_check_warning"] = True
                     patch["manual_check_note"] = " | ".join(warnings)
-                return self.repo.update_case(user_id, existing["id"], patch)  # type: ignore[return-value]
+                return self.cases.update(user_id, existing["id"], patch)  # type: ignore[return-value]
 
-        return self.repo.create_case(
+        return self.cases.create(
             {
                 "user_id": user_id,
                 "account_key": topic.account_key,
@@ -302,14 +314,14 @@ class IngestionService:
     ) -> tuple[list[str], list[str]]:
         action_ids: list[str] = []
         alert_ids: list[str] = []
-        open_actions = self.repo.list_action_items(
+        open_actions = self.actions.list(
             user_id, case_id=case["id"], states=["OPEN", "ACKNOWLEDGED_IN_PROGRESS", "ASK_USER"]
         )
 
         # 1) Aksiyon gerektirmeyen durumlar (CC risk notu veya kapanış yanıtı)
         if not topic.requires_action:
             if topic.is_info_risk:
-                alrt = self.repo.create_alert(
+                alrt = self.alerts.create(
                     {
                         "user_id": user_id, "case_id": case["id"], "source_message_id": msg["id"],
                         "source_quote": topic.source_quote, "alert_kind": "INFO_RISK", "severity": "HIGH",
@@ -322,11 +334,11 @@ class IngestionService:
             elif topic.closes_action and open_actions:
                 target = self._resolve_target_action(open_actions, topic, msg)
                 if target:
-                    self.repo.update_action_item(
+                    self.actions.update(
                         user_id, target["id"],
                         {"state": "CLOSED", "closed_at": msg["sent_at"], "closed_reason": f"E-posta yanıtıyla kapandı ({msg['id']})"},
                     )
-                    self.repo.resolve_alerts_for_action(user_id, target["id"])
+                    self.alerts.resolve_for_action(user_id, target["id"])
             return action_ids, alert_ids
 
         # 2) Ara Yanıt ("Aldık, bakıyoruz") — kapatmaz, ACKNOWLEDGED_IN_PROGRESS yapar (UC-17)
@@ -343,7 +355,7 @@ class IngestionService:
                         "next_check_at": compute_next_checkpoint(sent_dt, dl_dt, stage=0).isoformat(),
                     }
                 )
-            self.repo.update_action_item(user_id, target["id"], patch)
+            self.actions.update(user_id, target["id"], patch)
             action_ids.append(target["id"])
             return action_ids, alert_ids
 
@@ -351,11 +363,11 @@ class IngestionService:
         if msg["direction"] == "OUTBOUND" and topic.ball_in_court != "ME" and msg["counterparty_type"] != "INTERNAL":
             for act in open_actions:
                 if act["ball_in_court"] == "ME" and act["action_type"] == "CUSTOMER_REQUEST":
-                    self.repo.update_action_item(
+                    self.actions.update(
                         user_id, act["id"],
                         {"state": "CLOSED", "closed_at": msg["sent_at"], "closed_reason": "Kullanıcı yanıt gönderdi"},
                     )
-                    self.repo.resolve_alerts_for_action(user_id, act["id"])
+                    self.alerts.resolve_for_action(user_id, act["id"])
 
         # 4) Yeni Aksiyon Maddesi oluştur
         if topic.explicit_deadline_iso:
@@ -370,7 +382,7 @@ class IngestionService:
             dl_source = "DEFAULT_SLA"
 
         is_red_line = bool(topic.is_vip or topic.dissatisfaction or topic.is_data_request or topic.high_volume_or_quality)
-        act = self.repo.create_action_item(
+        act = self.actions.create(
             {
                 "user_id": user_id, "case_id": case["id"], "source_message_id": msg["id"],
                 "source_quote": topic.source_quote, "description": topic.action_description or case["title"],
@@ -400,25 +412,25 @@ class IngestionService:
             "is_red_line": True, "created_at": msg["sent_at"],
         }
         if topic.dissatisfaction:
-            return self.repo.create_alert({
+            return self.alerts.create({
                 **base, "alert_kind": "DISSATISFACTION_RISK", "severity": "CRITICAL",
                 "title": f"Memnuniyetsizlik / Şikayet Riski: {case['account_display']}",
                 "reason": f"E-postada memnuniyetsizlik sinyali yakalandı: \"{topic.source_quote[:140]}\"",
             })
         if topic.is_data_request:
-            return self.repo.create_alert({
+            return self.alerts.create({
                 **base, "alert_kind": "SAME_DAY_DATA_REQUEST", "severity": "HIGH",
                 "title": f"Aynı Gün Veri Talebi: {case['title']}",
                 "reason": "Maliyet / sipariş adedi / sistem verisi talebi aynı gün yanıt hedefiyle işaretlendi.",
             })
         if topic.is_vip or topic.high_volume_or_quality:
-            return self.repo.create_alert({
+            return self.alerts.create({
                 **base, "alert_kind": "VIP_PRIORITY", "severity": "CRITICAL" if topic.is_vip else "HIGH",
                 "title": f"Öncelikli Talep: {case['account_display']}",
                 "reason": ", ".join(self._priority_reasons(topic)) or "Yüksek öncelikli müşteri talebi",
             })
         if topic.is_risk_delay:
-            return self.repo.create_alert({
+            return self.alerts.create({
                 **base, "alert_kind": "PRODUCTION_DELAY_RISK", "severity": "CRITICAL",
                 "title": f"Üretim / Termin Gecikme Riski: {case['title']}",
                 "reason": f"İç birimden gecikme/arıza bildirimi geldi: \"{topic.source_quote[:140]}\"",

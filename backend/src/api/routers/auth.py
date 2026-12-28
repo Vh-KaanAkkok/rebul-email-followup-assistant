@@ -5,18 +5,19 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from src.api.deps import get_current_user, get_repo
+from src.api.deps import get_current_user, get_db_connection
 from src.core.exceptions import UnauthorizedError
 from src.core.security import create_access_token, verify_password
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.user_repository import UserRepository
 from src.schemas.auth import DemoProfilesResponse, LoginRequest, LoginResponse, UserSummary
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/login", response_model=LoginResponse)
-def login(req: LoginRequest, repo: Repository = Depends(get_repo)) -> LoginResponse:
-    user = repo.get_user_by_email(req.email)
+def login(req: LoginRequest, db: DBConnection = Depends(get_db_connection)) -> LoginResponse:
+    user = UserRepository(db).get_user_by_email(req.email)
     if not user or not verify_password(req.password, user["password_hash"]):
         raise UnauthorizedError("E-posta veya şifre hatalı.")
     token = create_access_token(user["id"], user["email"], user["role_profile"])
@@ -42,5 +43,6 @@ def me(user: dict[str, Any] = Depends(get_current_user)) -> UserSummary:
 
 
 @router.get("/demo-profiles", response_model=DemoProfilesResponse)
-def demo_profiles(repo: Repository = Depends(get_repo)) -> DemoProfilesResponse:
-    return DemoProfilesResponse(profiles=[UserSummary.model_validate(u, from_attributes=True) for u in repo.list_users()])
+def demo_profiles(db: DBConnection = Depends(get_db_connection)) -> DemoProfilesResponse:
+    users = UserRepository(db).list_users()
+    return DemoProfilesResponse(profiles=[UserSummary.model_validate(u, from_attributes=True) for u in users])

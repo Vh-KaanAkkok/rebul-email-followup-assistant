@@ -6,9 +6,10 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from src.api.deps import get_current_user, get_repo
+from src.api.deps import get_current_user, get_db_connection
 from src.core.exceptions import NotFoundError
-from src.repositories import Repository
+from src.db.connection import DBConnection
+from src.repositories.note_repository import NoteRepository
 from src.schemas.notes import (
     CounterpartyNoteCreate,
     CounterpartyNoteDeleteResponse,
@@ -27,18 +28,18 @@ router = APIRouter(tags=["notes-and-feedback"])
 def list_notes(
     account_key: str | None = Query(default=None),
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
-    return {"notes": repo.list_counterparty_notes(user["id"], account_key=account_key)}
+    return {"notes": NoteRepository(db).list_notes(user["id"], account_key=account_key)}
 
 
 @router.post("/notes", response_model=CounterpartyNoteSingleResponse)
 def create_note(
     req: CounterpartyNoteCreate,
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
-    note = repo.create_counterparty_note(
+    note = NoteRepository(db).create_note(
         {
             "user_id": user["id"],
             "account_key": req.account_key,
@@ -59,9 +60,9 @@ def update_note(
     note_id: str,
     req: CounterpartyNoteUpdate,
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
-    updated = repo.update_counterparty_note(user["id"], note_id, req.model_dump(exclude_none=True))
+    updated = NoteRepository(db).update_note(user["id"], note_id, req.model_dump(exclude_none=True))
     if not updated:
         raise NotFoundError("Muhatap Notu bulunamadı.", context={"note_id": note_id})
     return {"note": updated}
@@ -71,9 +72,9 @@ def update_note(
 def delete_note(
     note_id: str,
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
-    updated = repo.update_counterparty_note(user["id"], note_id, {"dismissed": True, "user_verified": True})
+    updated = NoteRepository(db).update_note(user["id"], note_id, {"dismissed": True, "user_verified": True})
     if not updated:
         raise NotFoundError("Muhatap Notu bulunamadı.", context={"note_id": note_id})
     return {"ok": True, "note": updated}
@@ -83,9 +84,9 @@ def delete_note(
 def submit_feedback(
     req: FeedbackCreateRequest,
     user: dict[str, Any] = Depends(get_current_user),
-    repo: Repository = Depends(get_repo),
+    db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
-    return MemoryService(repo).apply_feedback(
+    return MemoryService(db).apply_feedback(
         user["id"],
         target_type=req.target_type,
         target_id=req.target_id,

@@ -8,7 +8,7 @@ from tests.conftest import run
 
 
 def test_uc11_uc12_uc13_priority_dissatisfaction_and_same_day_data(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
+    ing = IngestionService(test_repo.db)
     uid = yasemin_user["id"]
 
     # UC-11: VIP + yüksek hacim
@@ -53,15 +53,15 @@ def test_uc11_uc12_uc13_priority_dissatisfaction_and_same_day_data(test_repo, ya
     assert len(r_data["alert_ids"]) == 1
     assert r_norm["alert_ids"] == []
 
-    alerts = {a["id"]: a for a in test_repo.list_alerts(uid)}
+    alerts = {a["id"]: a for a in test_repo.alerts.list(uid)}
     assert alerts[r_dis["alert_ids"][0]]["alert_kind"] == "DISSATISFACTION_RISK"
     assert "third time" in alerts[r_dis["alert_ids"][0]]["source_quote"].lower()
     assert alerts[r_data["alert_ids"][0]]["alert_kind"] == "SAME_DAY_DATA_REQUEST"
 
 
 def test_uc14_uc15_uc16_uc17_silence_commitments_interim_and_fifo(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
-    sla = SLAEngine(test_repo)
+    ing = IngestionService(test_repo.db)
+    sla = SLAEngine(test_repo.db)
     uid = yasemin_user["id"]
 
     # UC-15: İç birime gönderilen ve hiç cevap gelmeyen mail (Pazartesi 09:00)
@@ -96,7 +96,7 @@ def test_uc14_uc15_uc16_uc17_silence_commitments_interim_and_fifo(test_repo, yas
         body_text="Mailini aldım, bakıyoruz; Cuma 14:00'te dönüş yapacağım.",
         sent_at="2026-12-14T11:00:00+00:00",
     )))
-    act_interim = test_repo.get_action_item(uid, r_int2["action_ids"][0])
+    act_interim = test_repo.actions.get(uid, r_int2["action_ids"][0])
     assert act_interim["state"] == "ACKNOWLEDGED_IN_PROGRESS"
     assert act_interim["deadline_source"] == "EXPLICIT"
 
@@ -110,14 +110,14 @@ def test_uc14_uc15_uc16_uc17_silence_commitments_interim_and_fifo(test_repo, yas
         body_text="I will share the revised price table by 2026-12-16 15:00.",
         sent_at="2026-12-14T10:00:00+00:00",
     )))
-    act_comm = test_repo.get_action_item(uid, r_comm["action_ids"][0])
+    act_comm = test_repo.actions.get(uid, r_comm["action_ids"][0])
     assert act_comm["ball_in_court"] == "ME"
     assert act_comm["action_type"] == "COMMITMENT"
 
     # Yeni mail gelmeden zaman 16 Aralık 16:00'ya ilerlediğinde deterministik SLA alarmları tetiklenmeli!
     res_sla = sla.evaluate_user(uid, as_of="2026-12-16T16:00:00+00:00")
     assert res_sla["alerts_triggered"] >= 2
-    act_silent = test_repo.get_action_item(uid, r_int["action_ids"][0])
+    act_silent = test_repo.actions.get(uid, r_int["action_ids"][0])
     assert act_silent["checkpoint_stage"] == 3
     assert act_silent["state"] == "ASK_USER"
 
@@ -128,8 +128,8 @@ def test_uc14_uc15_uc16_uc17_silence_commitments_interim_and_fifo(test_repo, yas
 
 
 def test_uc18_sub_action_closure_and_dormant_wake(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
-    sla = SLAEngine(test_repo)
+    ing = IngestionService(test_repo.db)
+    sla = SLAEngine(test_repo.db)
     uid = yasemin_user["id"]
 
     r1 = run(ing.ingest_email(uid, EmailIngestRequest(
@@ -155,14 +155,14 @@ def test_uc18_sub_action_closure_and_dormant_wake(test_repo, yasemin_user):
     assert r2["case_ids"][0] == case_id
 
     # 1. alt aksiyonu kapat -> 2. alt aksiyon açık olduğu için Vaka ACTIVE kalmalı
-    test_repo.update_action_item(uid, r1["action_ids"][0], {"state": "CLOSED", "closed_at": "2026-11-02T10:00:00+00:00"})
+    test_repo.actions.update(uid, r1["action_ids"][0], {"state": "CLOSED", "closed_at": "2026-11-02T10:00:00+00:00"})
     sla.evaluate_user(uid, as_of="2026-11-28T10:00:00+00:00")
-    assert test_repo.get_case(uid, case_id)["status"] == "ACTIVE"
+    assert test_repo.cases.get(uid, case_id)["status"] == "ACTIVE"
 
     # 2. alt aksiyonu da kapat + 25 gün hareketsizlik -> DORMANT'a geçmeli
-    test_repo.update_action_item(uid, r2["action_ids"][0], {"state": "CLOSED", "closed_at": "2026-11-02T11:00:00+00:00"})
+    test_repo.actions.update(uid, r2["action_ids"][0], {"state": "CLOSED", "closed_at": "2026-11-02T11:00:00+00:00"})
     sla.evaluate_user(uid, as_of="2026-11-28T10:00:00+00:00")
-    assert test_repo.get_case(uid, case_id)["status"] == "DORMANT"
+    assert test_repo.cases.get(uid, case_id)["status"] == "DORMANT"
 
     # Haftalar sonra yeni mail gelince DORMANT vaka geçmişiyle birlikte ACTIVE'e uyanmalı!
     r3 = run(ing.ingest_email(uid, EmailIngestRequest(
@@ -174,4 +174,4 @@ def test_uc18_sub_action_closure_and_dormant_wake(test_repo, yasemin_user):
         sent_at="2026-12-05T10:00:00+00:00",
     )))
     assert r3["case_ids"][0] == case_id
-    assert test_repo.get_case(uid, case_id)["status"] == "ACTIVE"
+    assert test_repo.cases.get(uid, case_id)["status"] == "ACTIVE"

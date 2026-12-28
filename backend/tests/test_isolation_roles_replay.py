@@ -11,7 +11,7 @@ from tests.conftest import run
 
 
 def test_uc01_uc02_onboarding_and_customization(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
+    ing = IngestionService(test_repo.db)
     uid = yasemin_user["id"]
 
     # Sent Items + Inbox yükle
@@ -34,13 +34,13 @@ def test_uc01_uc02_onboarding_and_customization(test_repo, yasemin_user):
         sent_at="2026-12-12T10:00:00+00:00",
     )))
 
-    summary = OnboardingService(test_repo).run_onboarding(uid, as_of="2026-12-26T10:00:00+00:00")
+    summary = OnboardingService(test_repo.db).run_onboarding(uid, as_of="2026-12-26T10:00:00+00:00")
     assert summary["scanned_messages"] == 2
     assert summary["tone_samples_extracted"]["en_customer"] >= 1
     assert summary["forgotten_aging_count"] >= 1
 
     # UC-02: VIP listesine Sephora eklenince öncelik yükselmeli
-    test_repo.update_profile(uid, {"vip_accounts": ["Zara", "Sephora"]})
+    test_repo.users.update_profile(uid, {"vip_accounts": ["Zara", "Sephora"]})
     r_after = run(ing.ingest_email(uid, EmailIngestRequest(
         internet_message_id="onb-3",
         sender="claire@sephora.com",
@@ -54,12 +54,12 @@ def test_uc01_uc02_onboarding_and_customization(test_repo, yasemin_user):
 
 def test_uc03_uc04_multi_role_isolation_exclude_filters_and_kvkk(test_repo, api_client):
     client, _ = api_client
-    run(seed_demo_data(test_repo))
+    run(seed_demo_data(test_repo.db))
 
     # Yasemin (Satış) ve Selin (ÜR-GE) ayrı tokenlarla
-    u_yas = test_repo.get_user_by_email("yasemin@rebul.com")
-    u_sel = test_repo.get_user_by_email("selin.arge@rebul.com")
-    u_mur = test_repo.get_user_by_email("murat.sourcing@rebul.com")
+    u_yas = test_repo.users.get_user_by_email("yasemin@rebul.com")
+    u_sel = test_repo.users.get_user_by_email("selin.arge@rebul.com")
+    u_mur = test_repo.users.get_user_by_email("murat.sourcing@rebul.com")
 
     h_yas = {"Authorization": f"Bearer {create_access_token(u_yas['id'], u_yas['email'], u_yas['role_profile'])}"}
     h_sel = {"Authorization": f"Bearer {create_access_token(u_sel['id'], u_sel['email'], u_sel['role_profile'])}"}
@@ -104,7 +104,7 @@ def test_uc03_uc04_multi_role_isolation_exclude_filters_and_kvkk(test_repo, api_
 
 def test_uc28_leak_free_replay_and_live_injection(test_repo, api_client):
     client, headers = api_client
-    run(seed_demo_data(test_repo))
+    run(seed_demo_data(test_repo.db))
 
     # 14 Ekim Replay Kontrol Noktası: Aralık maillerinden SIFIR sızıntı olmalı!
     rep = client.post(

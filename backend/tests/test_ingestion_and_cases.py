@@ -14,7 +14,7 @@ from tests.conftest import run
 
 
 def test_uc06_cross_thread_linking_and_separate_orders(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
+    ing = IngestionService(test_repo.db)
     uid = yasemin_user["id"]
 
     # 1) İngilizce müşteri maili (PO-4012)
@@ -51,12 +51,12 @@ def test_uc06_cross_thread_linking_and_separate_orders(test_repo, yasemin_user):
 
     assert r1["case_ids"][0] == r2["case_ids"][0], "Farklı başlıklı iç yazışma aynı müşteri vakasına bağlanmalı"
     assert r3["case_ids"][0] != r1["case_ids"][0], "Aynı müşterinin farklı PO siparişi ayrı vaka olmalı"
-    linked_msgs = test_repo.list_case_messages(uid, r1["case_ids"][0])
+    linked_msgs = test_repo.cases.list_messages(uid, r1["case_ids"][0])
     assert len(linked_msgs) == 2
 
 
 def test_uc07_multi_topic_splitting(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
+    ing = IngestionService(test_repo.db)
     uid = yasemin_user["id"]
 
     res = run(ing.ingest_email(uid, EmailIngestRequest(
@@ -74,8 +74,8 @@ def test_uc07_multi_topic_splitting(test_repo, yasemin_user):
     assert len(res["action_ids"]) == 2
 
     # Birini kapatınca diğeri açık kalmalı
-    test_repo.update_action_item(uid, res["action_ids"][0], {"state": "CLOSED", "closed_reason": "Tamamlandı"})
-    open_actions = test_repo.list_action_items(uid, states=["OPEN"])
+    test_repo.actions.update(uid, res["action_ids"][0], {"state": "CLOSED", "closed_reason": "Tamamlandı"})
+    open_actions = test_repo.actions.list(uid, states=["OPEN"])
     assert len(open_actions) == 1
     assert open_actions[0]["id"] == res["action_ids"][1]
 
@@ -97,7 +97,7 @@ def test_uc08_attachments_xlsx_docx_ocr_dedup_and_cloud_link(test_repo, yasemin_
     d.save(docx_buf)
     docx_b64 = base64.b64encode(docx_buf.getvalue()).decode("ascii")
 
-    ing = IngestionService(test_repo)
+    ing = IngestionService(test_repo.db)
     uid = yasemin_user["id"]
 
     # Gövdede sadece "ekte" var, PO-6120 ve 45000 adet XLSX içinde + SharePoint linki var
@@ -114,7 +114,7 @@ def test_uc08_attachments_xlsx_docx_ocr_dedup_and_cloud_link(test_repo, yasemin_
             AttachmentIn(filename="bozuk.pdf", content_type="application/pdf", content_base64=base64.b64encode(b"%PDF-broken-encrypted").decode("ascii")),
         ],
     )))
-    case = test_repo.get_case(uid, r1["case_ids"][0])
+    case = test_repo.cases.get(uid, r1["case_ids"][0])
     assert "PO-6120" in case["extracted_codes"], "XLSX içindeki PO kodu vakaya yansımalı"
     assert case["has_manual_check_warning"] is True
     assert "sharepoint" in (case["manual_check_note"] or "").lower()
@@ -132,7 +132,7 @@ def test_uc08_attachments_xlsx_docx_ocr_dedup_and_cloud_link(test_repo, yasemin_
             AttachmentIn(filename="siparis.xlsx", content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", content_base64=xlsx_b64),
         ],
     )))
-    atts2 = test_repo.list_attachments_for_message(uid, r2["message_id"])
+    atts2 = test_repo.messages.list_attachments(uid, r2["message_id"])
     assert atts2[0]["status"] == "DEDUP_REUSED"
 
     # PaddleOCR fallback yolu mock ile doğrulanır (taranmış PDF)
@@ -147,7 +147,7 @@ def test_uc08_attachments_xlsx_docx_ocr_dedup_and_cloud_link(test_repo, yasemin_
 
 
 def test_uc09_cc_rule_action_vs_info_risk(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
+    ing = IngestionService(test_repo.db)
     uid = yasemin_user["id"]
 
     # 1) Rutin CC -> ne aksiyon ne alarm açmalı
@@ -175,7 +175,7 @@ def test_uc09_cc_rule_action_vs_info_risk(test_repo, yasemin_user):
     )))
     assert r_risk["action_ids"] == []
     assert len(r_risk["alert_ids"]) == 1
-    alerts = test_repo.list_alerts(uid)
+    alerts = test_repo.alerts.list(uid)
     assert alerts[0]["alert_kind"] == "INFO_RISK"
 
     # 3) CC'de ama doğrudan @Yasemin'e soru -> aksiyon açmalı
@@ -192,7 +192,7 @@ def test_uc09_cc_rule_action_vs_info_risk(test_repo, yasemin_user):
 
 
 def test_uc10_quoted_strip_ooo_and_newsletter(test_repo, yasemin_user):
-    ing = IngestionService(test_repo)
+    ing = IngestionService(test_repo.db)
     uid = yasemin_user["id"]
 
     # 1) Eski alıntıda "ACİL ŞİKAYET" var ama yeni mesaj sadece "Teşekkürler, teslim alındı" -> yeni alarm YOK!
@@ -232,7 +232,7 @@ def test_uc10_quoted_strip_ooo_and_newsletter(test_repo, yasemin_user):
         sent_at="2026-12-20T13:05:00+00:00",
     )))
     assert r_ooo["status"] == "ooo_recorded"
-    act = test_repo.get_action_item(uid, r_sent["action_ids"][0])
+    act = test_repo.actions.get(uid, r_sent["action_ids"][0])
     assert act["state"] == "OPEN"
 
     # 3) Bülten elenmeli

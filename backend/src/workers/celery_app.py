@@ -12,7 +12,8 @@ import logging
 
 from src.core.config import settings
 from src.core.logging import configure_logging
-from src.repositories import Repository
+from src.db.connection import get_db
+from src.repositories.user_repository import UserRepository
 from src.services.briefing_service import BriefingService
 from src.services.sla_engine import SLAEngine
 
@@ -53,10 +54,11 @@ try:
     @celery_app.task(name="src.workers.celery_app.run_sla_sweep_all")
     def run_sla_sweep_all() -> dict:
         configure_logging(settings.LOG_LEVEL, json_format=(settings.LOG_FORMAT == "json"), redact_pii=settings.LOG_REDACT_PII)
-        repo = Repository()
-        engine = SLAEngine(repo)
+        db = get_db()
+        engine = SLAEngine(db)
+        users = UserRepository(db)
         out = {}
-        for u in repo.list_users():
+        for u in users.list_users():
             out[u["id"]] = engine.evaluate_user(u["id"])
         logger.info("SLA taraması tamamlandı: %s", out)
         return out
@@ -64,10 +66,11 @@ try:
     @celery_app.task(name="src.workers.celery_app.run_periodic_briefing_all")
     def run_periodic_briefing_all(period: str = "MORNING") -> dict:
         configure_logging(settings.LOG_LEVEL, json_format=(settings.LOG_FORMAT == "json"), redact_pii=settings.LOG_REDACT_PII)
-        repo = Repository()
-        svc = BriefingService(repo)
+        db = get_db()
+        svc = BriefingService(db)
+        users = UserRepository(db)
         out = {}
-        for u in repo.list_users():
+        for u in users.list_users():
             brf = svc.generate_briefing(u["id"], period=period, save=True)
             out[u["id"]] = brf["id"]
         logger.info("Periyodik %s brifingi üretildi: %s", period, out)

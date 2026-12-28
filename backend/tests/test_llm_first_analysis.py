@@ -29,7 +29,7 @@ class FakeGPT54Provider(LLMProvider):
 
 def test_llm_first_unseen_brand_multi_topic_and_action_matching(test_repo, yasemin_user, monkeypatch):
     uid = yasemin_user["id"]
-    test_repo.update_profile(uid, {"vip_accounts": ["Nordic Glow"]})
+    test_repo.users.update_profile(uid, {"vip_accounts": ["Nordic Glow"]})
 
     fake_llm = FakeGPT54Provider(
         responses=[
@@ -102,7 +102,7 @@ def test_llm_first_unseen_brand_multi_topic_and_action_matching(test_repo, yasem
 
     monkeypatch.setattr(mail_analyzer, "get_llm_provider", lambda: fake_llm)
 
-    ing = IngestionService(test_repo)
+    ing = IngestionService(test_repo.db)
     res = run(ing.ingest_email(uid, EmailIngestRequest(
         internet_message_id="llm-unseen-1",
         sender="Anna Lind <anna@nordicglow.se>",
@@ -123,11 +123,11 @@ def test_llm_first_unseen_brand_multi_topic_and_action_matching(test_repo, yasem
     assert len(res["alert_ids"]) == 2
 
     # VIP eşlemesi LLM çıktısı üzerine deterministik profil kontrolüyle uygulanmalı
-    c1 = test_repo.get_case(uid, res["case_ids"][0])
+    c1 = test_repo.cases.get(uid, res["case_ids"][0])
     assert "VIP Müşteri" in c1["priority_reasons"]
     assert "Memnuniyetsizlik / Şikayet Sinyali" in c1["priority_reasons"]
 
     # LLM'in ürettiği kaynaklı Muhatap Notu kaydedilmeli
-    notes = test_repo.list_counterparty_notes(uid, account_key="nordic_glow")
+    notes = test_repo.notes.list_notes(uid, account_key="nordic_glow")
     assert len(notes) == 1
     assert "yönetim kurulu" in notes[0]["insight_text"].lower()
