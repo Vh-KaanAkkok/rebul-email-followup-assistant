@@ -1,4 +1,3 @@
-"""Azure GPT-5.4 yapılandırılmış prompt şablonları."""
 from __future__ import annotations
 
 MAIL_ANALYSIS_SYSTEM = """\

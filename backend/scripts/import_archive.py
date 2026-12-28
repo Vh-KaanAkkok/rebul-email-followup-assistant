@@ -1,4 +1,3 @@
-"""Çevrimdışı Outlook dışa aktarım (.eml/.mbox/.json) CLI içe aktarım scripti."""
 from __future__ import annotations
 
 import argparse
