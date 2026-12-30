@@ -1,4 +1,3 @@
-"""Çevrimdışı Outlook dışa aktarım (.eml, .mbox, .json) içe aktarıcı."""
 from __future__ import annotations
 
 import base64

@@ -1,12 +1,11 @@
-"""Ana ekran (Dashboard) birleşik görünüm uç noktası (UC-22)."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
 from src.api.deps import get_current_user, get_db_connection
+from src.core.time_utils import resolve_as_of
 from src.db.connection import DBConnection
 from src.repositories.briefing_repository import BriefingRepository
 from src.repositories.case_repository import CaseRepository
@@ -26,7 +25,7 @@ def dashboard(
     db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
     uid = user["id"]
-    now_str = as_of or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    now_str = resolve_as_of(as_of).replace(microsecond=0).isoformat()
     brf = BriefingService(db).generate_briefing(uid, period=period, as_of=now_str, save=False)["content"]
     return {
         "as_of": now_str,

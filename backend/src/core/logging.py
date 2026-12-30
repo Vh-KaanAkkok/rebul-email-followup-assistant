@@ -1,4 +1,3 @@
-"""KVKK uyumlu PII maskelemeli yapılandırılmış loglama — Trupt_kopya'dan devralındı."""
 from __future__ import annotations
 
 import json

@@ -1,4 +1,3 @@
-"""`messages` ve `attachments` veritabanı tablo modelleri."""
 from __future__ import annotations
 
 import json

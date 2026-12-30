@@ -1,4 +1,3 @@
-"""Kişisel Muhatap Notu ve Geri Bildirim DTO'ları."""
 from __future__ import annotations
 
 from src.dto.base import BaseDTO

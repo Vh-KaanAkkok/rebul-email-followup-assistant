@@ -1,4 +1,3 @@
-"""İnsan Onaylı (HITL) Taslak uç noktaları (ADR-0004 / UC-24)."""
 from __future__ import annotations
 
 from typing import Any

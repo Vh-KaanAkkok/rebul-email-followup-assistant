@@ -1,13 +1,12 @@
-"""Demo Kontrol Noktalı Tekrar Oynatma (Replay) ve Canlı Mail Enjeksiyon uç noktaları (UC-28)."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends
 
 from src.api.deps import get_current_user, get_db_connection
 from src.core.exceptions import NotFoundError
+from src.core.time_utils import resolve_as_of
 from src.db.connection import DBConnection
 from src.repositories.case_repository import CaseRepository
 from src.repositories.message_repository import MessageRepository
@@ -43,8 +42,7 @@ async def replay_checkpoint(
         if not cp_meta:
             raise NotFoundError("Kontrol noktası bulunamadı.", context={"checkpoint_id": req.checkpoint_id})
         target_as_of = cp_meta["as_of"]
-    if not target_as_of:
-        target_as_of = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    target_as_of = resolve_as_of(target_as_of).replace(microsecond=0).isoformat()
 
     messages = MessageRepository(db)
     users = UserRepository(db)
@@ -122,7 +120,7 @@ async def live_inject(
     db: DBConnection = Depends(get_db_connection),
 ) -> dict[str, Any]:
     uid = user["id"]
-    now_str = req.as_of or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    now_str = resolve_as_of(req.as_of).replace(microsecond=0).isoformat()
     mail = live_injection_preset(req.preset, now_str)
     res = await IngestionService(db).ingest_email(uid, mail)
     draft = None

@@ -3,8 +3,31 @@ from __future__ import annotations
 
 from src.schemas.ingest import EmailIngestRequest
 from src.services.ingestion_service import IngestionService
-from src.services.sla_engine import SLAEngine
+from src.services.sla_engine import SLAEngine, add_working_hours, parse_iso
 from tests.conftest import run
+
+
+def test_sla_uses_istanbul_calendar_for_as_of_and_working_hours(test_repo, yasemin_user):
+    ing = IngestionService(test_repo.db)
+    uid = yasemin_user["id"]
+    result = run(ing.ingest_email(uid, EmailIngestRequest(
+        internet_message_id="local-workday",
+        sender="Maria <maria@zara.com>",
+        to_recipients=["yasemin@rebul.com"],
+        subject="Zara PO-7100 follow-up",
+        body_text="Please confirm the delivery status for PO-7100.",
+        sent_at="2026-12-25T06:00:00+00:00",
+    )))
+    action_id = result["action_ids"][0]
+    test_repo.actions.update(uid, action_id, {"deadline_at": "2026-12-29T06:00:00+00:00"})
+
+    sla_result = SLAEngine(test_repo.db).evaluate_user(
+        uid, as_of="2026-12-28T00:30:00+03:00"
+    )
+
+    assert sla_result["as_of"] == "2026-12-27T21:30:00+00:00"
+    assert test_repo.actions.get(uid, action_id)["checkpoint_stage"] == 1
+    assert add_working_hours(parse_iso("2026-12-21T06:00:00+00:00"), 1).isoformat() == "2026-12-21T07:00:00+00:00"
 
 
 def test_uc11_uc12_uc13_priority_dissatisfaction_and_same_day_data(test_repo, yasemin_user):

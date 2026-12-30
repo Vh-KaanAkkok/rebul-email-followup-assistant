@@ -1,4 +1,3 @@
-"""Tüm repository sınıflarının taban sınıfı ve ortak yardımcılar."""
 from __future__ import annotations
 
 import uuid

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.core.time_utils import normalize_iso_timestamp
 from src.db.connection import dumps
 from src.db.models.case import case_row_to_dto
 from src.db.models.message import message_row_to_dto
@@ -84,7 +85,7 @@ class CaseRepository(BaseRepository):
                 " AND EXISTS (SELECT 1 FROM case_messages cm JOIN messages m ON m.id = cm.message_id "
                 "WHERE cm.case_id = cases.id AND cm.user_id = ? AND m.sent_at <= ?)"
             )
-            params.extend([user_id, as_of])
+            params.extend([user_id, normalize_iso_timestamp(as_of)])
         sql += " ORDER BY priority_score DESC, last_activity_at DESC"
         return [case_row_to_dto(r) for r in self.db.fetchall(sql, params)]
 
@@ -105,7 +106,7 @@ class CaseRepository(BaseRepository):
                 WHERE cm.user_id = ? AND cm.case_id = ? AND m.sent_at <= ?
                 ORDER BY m.sent_at ASC
                 """,
-                (user_id, case_id, as_of),
+                (user_id, case_id, normalize_iso_timestamp(as_of)),
             )
         else:
             rows = self.db.fetchall(

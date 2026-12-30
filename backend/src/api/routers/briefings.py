@@ -1,4 +1,3 @@
-"""Periyodik Brifing ve Zamanlanmış SLA tarama uç noktaları (UC-15, UC-19, UC-27)."""
 from __future__ import annotations
 
 from typing import Any

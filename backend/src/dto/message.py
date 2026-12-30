@@ -1,4 +1,3 @@
-"""E-posta ve Ek Dosya DTO'ları."""
 from __future__ import annotations
 
 from typing import Any

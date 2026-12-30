@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.core.time_utils import normalize_iso_timestamp
 from src.db.connection import dumps
 from src.db.models.message import attachment_row_to_dto, message_row_to_dto
 from src.dto.message import AttachmentDTO, MessageDTO
@@ -73,7 +74,7 @@ class MessageRepository(BaseRepository):
         if as_of:
             rows = self.db.fetchall(
                 "SELECT * FROM messages WHERE user_id = ? AND sent_at <= ? ORDER BY sent_at ASC LIMIT ?",
-                (user_id, as_of, limit),
+                (user_id, normalize_iso_timestamp(as_of), limit),
             )
         else:
             rows = self.db.fetchall(

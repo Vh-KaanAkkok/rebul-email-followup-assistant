@@ -126,7 +126,7 @@ def test_llm_first_unseen_brand_multi_topic_and_action_matching(test_repo, yasem
         sent_at="2026-12-26T09:00:00+00:00",
     )))
 
-    assert res["analyzed_by"] == "azure-gpt-5.4"
+    assert res["analyzed_by"] == "llm"
     assert len(fake_llm.calls) == 1
     llm_payload = json.loads(fake_llm.calls[0]["user"])
     assert llm_payload["user_timezone"] == "Europe/Istanbul"

@@ -1,4 +1,3 @@
-"""`drafts`, `alerts`, `briefings` ve `chat_messages` veritabanı tablo modelleri."""
 from __future__ import annotations
 
 import json

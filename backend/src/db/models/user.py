@@ -1,4 +1,3 @@
-"""`users` ve `user_profiles` veritabanı tablo modelleri."""
 from __future__ import annotations
 
 import json

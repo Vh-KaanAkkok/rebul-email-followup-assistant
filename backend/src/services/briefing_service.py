@@ -1,12 +1,11 @@
-"""Periyodik Brifing (Sabah/Öğle/Akşam) ve 5 Bloklu Açılış Ekranı Servisi (UC-19, UC-22).
-
-Her brifing maddesi zorunlu olarak `source_message_id` ve `source_quote` taşır (Grounding).
-"""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
+from src.core.config import settings
+from src.core.time_utils import resolve_as_of
 from src.db.connection import DBConnection
 from src.repositories.action_repository import ActionRepository
 from src.repositories.alert_repository import AlertRepository
@@ -31,10 +30,12 @@ class BriefingService:
         as_of: str | None = None,
         save: bool = True,
     ) -> dict[str, Any]:
-        now_dt = parse_iso(as_of) if as_of else datetime.now(timezone.utc)
+        now_dt = resolve_as_of(as_of)
         now_str = now_dt.replace(microsecond=0).isoformat()
-        today_prefix = now_str[:10]
-        tomorrow_dt = (now_dt + timedelta(days=1)).replace(hour=23, minute=59, second=0, microsecond=0)
+        local_tz = ZoneInfo(settings.TIMEZONE)
+        local_now = now_dt.astimezone(local_tz)
+        today = local_now.date()
+        tomorrow_dt = (local_now + timedelta(days=1)).replace(hour=23, minute=59, second=0, microsecond=0)
 
         # Deterministik SLA kontrolünü o an için çalıştır
         self.sla.evaluate_user(user_id, as_of=now_dt)
@@ -124,7 +125,8 @@ class BriefingService:
         for act in closed_actions:
             c = cases.get(act["case_id"])
             closed_ts = act.get("closed_at") or ""
-            if closed_ts.startswith(today_prefix) or not closed_ts:
+            closed_today = bool(closed_ts) and parse_iso(closed_ts).astimezone(local_tz).date() == today
+            if closed_today or not closed_ts:
                 completed_today.append(
                     {
                         "action_id": act["id"],

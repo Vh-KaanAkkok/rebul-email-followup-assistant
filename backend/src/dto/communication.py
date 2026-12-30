@@ -1,4 +1,3 @@
-"""Uyarı (Alert), Taslak (Draft), Brifing (Briefing) ve Sohbet (Chat) DTO'ları."""
 from __future__ import annotations
 
 from typing import Any

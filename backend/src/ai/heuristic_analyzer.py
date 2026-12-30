@@ -10,13 +10,19 @@ kullanıcının profilindeki `vip_accounts`, mevcut Vakalar ve e-posta domain'in
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from src.core.config import settings
 from src.core.textfold import tr_fold
-from src.domain.analysis_models import CounterpartyNoteProposal, ExplicitDeadlineComponents, MailAnalysisResult, TopicAnalysis
-from src.services.sla_engine import parse_iso
+from src.core.time_utils import normalize_datetime, parse_iso
+from src.domain.analysis_models import (
+    CounterpartyNoteProposal,
+    ExplicitDeadlineComponents,
+    MailAnalysisResult,
+    TopicAnalysis,
+)
 
 _CODE_RE = re.compile(r"\b(?:PO|SO|SKU|REF|LOT|ORD|FRM)[-\s#]?[A-Z0-9]{3,12}\b", re.IGNORECASE)
 _QTY_RE = re.compile(r"\b(\d{1,3}(?:[.,]\d{3})+|\d{4,})\s*(?:adet|pcs|units|koli|eur|usd|€|\$|tl|try)\b", re.IGNORECASE)
@@ -80,6 +86,8 @@ def extract_codes(text: str) -> list[str]:
 
 def extract_explicit_deadline(text: str, base_dt: datetime) -> datetime | None:
     fold = tr_fold(text)
+    local_tz = ZoneInfo(settings.TIMEZONE)
+    base_dt = normalize_datetime(base_dt).astimezone(local_tz)
     hour, minute = 17, 0
     m_time = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", text)
     if m_time:
@@ -90,28 +98,33 @@ def extract_explicit_deadline(text: str, base_dt: datetime) -> datetime | None:
     m_iso = re.search(r"\b(20\d{2})-(\d{2})-(\d{2})\b", text)
     if m_iso:
         try:
-            return datetime(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)), hour, minute, tzinfo=timezone.utc)
+            local_dt = datetime(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)), hour, minute, tzinfo=local_tz)
+            return local_dt.astimezone(UTC)
         except ValueError:
             pass
     m_tr = re.search(r"\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b", text)
     if m_tr:
         try:
-            return datetime(int(m_tr.group(3)), int(m_tr.group(2)), int(m_tr.group(1)), hour, minute, tzinfo=timezone.utc)
+            local_dt = datetime(int(m_tr.group(3)), int(m_tr.group(2)), int(m_tr.group(1)), hour, minute, tzinfo=local_tz)
+            return local_dt.astimezone(UTC)
         except ValueError:
             pass
 
     if "bugun" in fold or "today" in fold or "ayni gun" in fold:
         target = base_dt.replace(hour=max(hour, min(base_dt.hour + 2, 18)), minute=minute, second=0, microsecond=0)
-        return target if target > base_dt else base_dt + timedelta(hours=4)
+        target = target if target > base_dt else base_dt + timedelta(hours=4)
+        return target.astimezone(UTC)
     if "yarin" in fold or "tomorrow" in fold:
-        return (base_dt + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        target = (base_dt + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        return target.astimezone(UTC)
 
     for word, wd in _WEEKDAY_MAP.items():
         if re.search(rf"\b{word}\b", fold):
             days_ahead = (wd - base_dt.weekday()) % 7
             if days_ahead == 0 and hour <= base_dt.hour:
                 days_ahead = 7
-            return (base_dt + timedelta(days=days_ahead)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+            target = (base_dt + timedelta(days=days_ahead)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+            return target.astimezone(UTC)
     return None
 
 
@@ -138,7 +151,7 @@ def resolve_explicit_deadline(
         deadline.minute,
     )
     local_deadline = local_naive.replace(tzinfo=local_timezone)
-    deadline_utc = local_deadline.astimezone(timezone.utc)
+    deadline_utc = local_deadline.astimezone(UTC)
 
     if deadline_utc.astimezone(local_timezone).replace(tzinfo=None) != local_naive:
         raise ValueError("The local deadline falls in a nonexistent clock-time interval.")

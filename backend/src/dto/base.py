@@ -1,4 +1,3 @@
-"""DTO taban sınıfı (Pydantic v2 — attribute erişimi + okunur dict uyumu)."""
 from __future__ import annotations
 
 from typing import Any

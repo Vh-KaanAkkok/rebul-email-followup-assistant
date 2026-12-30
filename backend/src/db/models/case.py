@@ -1,4 +1,3 @@
-"""`cases`, `case_messages` ve `action_items` veritabanı tablo modelleri."""
 from __future__ import annotations
 
 import json

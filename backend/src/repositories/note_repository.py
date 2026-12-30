@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.core.textfold import tr_fold
+from src.core.time_utils import normalize_iso_timestamp
 from src.db.models.memory import feedback_row_to_dto, note_row_to_dto
 from src.dto.memory import CounterpartyNoteDTO, FeedbackEventDTO
 from src.repositories.base import BaseRepository, new_id, now_iso
@@ -70,7 +71,7 @@ class NoteRepository(BaseRepository):
             sql += " AND dismissed = 0"
         if as_of:
             sql += " AND (source_date IS NULL OR source_date <= ?)"
-            params.append(as_of)
+            params.append(normalize_iso_timestamp(as_of))
         sql += " ORDER BY user_verified DESC, updated_at DESC"
         return [note_row_to_dto(r) for r in self.db.fetchall(sql, params)]
 

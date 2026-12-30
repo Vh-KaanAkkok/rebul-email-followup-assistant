@@ -1,4 +1,3 @@
-"""PaddleOCR tabanlı lazy-load OCR katmanı — Trupt_kopya'dan devralındı (UC-08)."""
 from __future__ import annotations
 
 import io

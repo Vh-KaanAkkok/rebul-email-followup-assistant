@@ -18,7 +18,7 @@ class AttachmentResponse(BaseModel):
     storage_path: str | None = None
     sha256_hash: str
     byte_size: int
-    status: str
+    status: Literal["PROCESSED", "SKIPPED", "FAILED", "MANUAL_CHECK"]
     ocr_used: bool
     ocr_confidence: float | None = None
     extracted_text: str | None = None
@@ -33,8 +33,8 @@ class MessageResponse(BaseModel):
     conversation_id: str | None = None
     in_reply_to: str | None = None
     folder: str
-    direction: str
-    recipient_role: str
+    direction: Literal["INBOUND", "OUTBOUND"]
+    recipient_role: Literal["SENDER", "TO", "CC"]
     sender: str
     sender_email: str
     to_recipients: list[str]
@@ -46,7 +46,7 @@ class MessageResponse(BaseModel):
     signature_text: str | None = None
     sent_at: str
     web_link: str | None = None
-    counterparty_type: str
+    counterparty_type: Literal["EXTERNAL_CUSTOMER", "EXTERNAL_VENDOR", "INTERNAL"]
     account_key: str
     is_ooo: bool
     is_newsletter: bool
@@ -68,15 +68,15 @@ class ActionItemResponse(BaseModel):
     source_message_id: str
     source_quote: str
     description: str
-    action_type: str
-    ball_in_court: str
+    action_type: Literal["CUSTOMER_REQUEST", "DATA_REQUEST", "INTERNAL_FOLLOWUP", "APPROVAL", "COMMITMENT", "GENERAL"]
+    ball_in_court: Literal["ME", "INTERNAL", "EXTERNAL"]
     waiting_on: str
-    urgency: str
+    urgency: Literal["CRITICAL", "HIGH", "NORMAL", "LOW"]
     is_red_line: bool
     start_at: str
     deadline_at: str
-    deadline_source: str
-    state: str
+    deadline_source: Literal["DEFAULT_SLA", "EXPLICIT"]
+    state: Literal["OPEN", "ACKNOWLEDGED_IN_PROGRESS", "ASK_USER", "CLOSED"]
     checkpoint_stage: int
     next_check_at: str | None = None
     last_notified_at: str | None = None
@@ -102,12 +102,22 @@ class AlertResponse(BaseModel):
     action_item_id: str | None = None
     source_message_id: str
     source_quote: str
-    alert_kind: str
-    severity: str
+    alert_kind: Literal[
+        "INFO_RISK",
+        "DISSATISFACTION_RISK",
+        "SAME_DAY_DATA_REQUEST",
+        "VIP_PRIORITY",
+        "PRODUCTION_DELAY_RISK",
+        "COMMITMENT_DUE",
+        "ACTION_DUE",
+        "URGENT_ACTION",
+        "SLA_BREACHED"
+    ]
+    severity: Literal["CRITICAL", "HIGH"]
     title: str
     reason: str
     is_red_line: bool
-    status: str
+    status: Literal["ACTIVE", "RESOLVED", "DISMISSED"]
     created_at: str
 
 
@@ -116,13 +126,13 @@ class CaseResponse(BaseModel):
     user_id: str
     account_key: str
     account_display: str
-    counterparty_type: str
+    counterparty_type: Literal["EXTERNAL_CUSTOMER", "EXTERNAL_VENDOR", "INTERNAL"]
     title: str
     summary: str
     extracted_codes: list[str]
-    status: str
+    status: Literal["ACTIVE", "DORMANT", "CLOSED"]
     priority_score: int
-    urgency: str
+    urgency: Literal["CRITICAL", "HIGH", "NORMAL", "LOW"]
     priority_reasons: list[str]
     has_manual_check_warning: bool
     manual_check_note: str | None = None
@@ -147,7 +157,7 @@ class CaseUpdateResponse(BaseModel):
 class PastInteractionResponse(BaseModel):
     message_id: str
     sent_at: str
-    direction: str
+    direction: Literal["INBOUND", "OUTBOUND"]
     sender: str
     subject: str
     excerpt: str

@@ -1,9 +1,3 @@
-"""Merkezi uygulama hata hiyerarşisi ve FastAPI global hata yakalayıcıları.
-
-Tüm servis ve router katmanları ham `HTTPException` yerine bu anlamlı hata
-sınıflarını fırlatır. Yanıt formatı hem standart `detail` alanını hem de
-yapısal `error` (`code`, `message`, `request_id`) bloğunu içerir.
-"""
 from __future__ import annotations
 
 import logging

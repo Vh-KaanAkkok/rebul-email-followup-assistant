@@ -1,8 +1,3 @@
-"""Uygulama yapılandırması (Pydantic Settings).
-
-Hem `Trupt_kopya` hem `pazarlama_poc` `.env` değişken isimlerini destekler;
-böylece kurumsal Azure OpenAI GPT-5.4 `.env` dosyası doğrudan takılıp çalışır.
-"""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -32,7 +27,7 @@ class Settings(BaseSettings):
         default="rebul-poc-dev-secret-change-in-prod",
         validation_alias=AliasChoices("AUTH_SECRET", "SECRET_KEY"),
     )
-    AUTH_TOKEN_TTL_SECONDS: int = 60 * 60 * 24 * 7
+    AUTH_TOKEN_TTL_SECONDS: int = 60 * 60 * 24
 
     # Kurumsal iç domain'ler (virgülle ayrılmış)
     INTERNAL_DOMAINS: str = "rebul.com,atelierrebul.com,rebul.com.tr"
@@ -77,7 +72,7 @@ class Settings(BaseSettings):
     CELERY_RESULT_BACKEND: str = "redis://redis:6379/1"
 
     # İş kuralları varsayılanları
-    DORMANT_IDLE_DAYS: int = 21
+    DORMANT_IDLE_DAYS: int = 30
     AGING_FORGOTTEN_DAYS: int = 4
     SEED_DEMO_DATA: bool = True
 

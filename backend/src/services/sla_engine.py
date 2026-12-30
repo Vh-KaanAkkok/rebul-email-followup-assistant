@@ -8,23 +8,17 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from src.core.config import settings
+from src.core.time_utils import normalize_datetime, parse_iso, resolve_as_of
 from src.db.connection import DBConnection
 from src.repositories.action_repository import ActionRepository
 from src.repositories.alert_repository import AlertRepository
 from src.repositories.case_repository import CaseRepository
 from src.repositories.user_repository import UserRepository
-
-
-def parse_iso(ts: str) -> datetime:
-    cleaned = ts.strip().replace("Z", "+00:00")
-    dt = datetime.fromisoformat(cleaned)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
 
 
 def add_working_hours(
@@ -36,12 +30,12 @@ def add_working_hours(
     work_days: list[int] | None = None,
 ) -> datetime:
     """İş günü ve mesai saatlerini gözeterek hedef teslim tarihini hesaplar."""
+    local_tz = ZoneInfo(settings.TIMEZONE)
+    cur = normalize_datetime(start).astimezone(local_tz)
     allowed_days = set(work_days if work_days is not None else [0, 1, 2, 3, 4])
     if not allowed_days:
         allowed_days = {0, 1, 2, 3, 4}
-    daily_span = max(1, work_end - work_start)
     remaining = float(max(1, hours))
-    cur = start
 
     # Hafta sonundaysak bir sonraki iş günü başlangıcına taşı
     guard = 0
@@ -68,7 +62,7 @@ def add_working_hours(
         while cur.weekday() not in allowed_days:
             cur = (cur + timedelta(days=1)).replace(hour=work_start, minute=0, second=0, microsecond=0)
 
-    return cur.replace(microsecond=0)
+    return cur.astimezone(UTC).replace(microsecond=0)
 
 
 def compute_stage_thresholds(start_dt: datetime, deadline_dt: datetime) -> tuple[datetime, datetime, datetime]:
@@ -98,13 +92,13 @@ class SLAEngine:
 
     def evaluate_user(self, user_id: str, *, as_of: str | datetime | None = None) -> dict[str, Any]:
         """Belirtilen an (`as_of`) için 3 aşamalı SLA, sessizlik ve uyku (DORMANT) kurallarını yürütür."""
-        now_dt = parse_iso(as_of) if isinstance(as_of, str) else (as_of or datetime.now(timezone.utc))
+        now_dt = resolve_as_of(as_of)
         now_str = now_dt.replace(microsecond=0).isoformat()
         profile = self.users.get_profile(user_id)
         allowed_days = set(profile.get("work_days", [0, 1, 2, 3, 4]))
 
         # Hafta sonu / mesai dışı sessiz koruma (kırmızı çizgi aşımı hariç)
-        is_workday = now_dt.weekday() in allowed_days
+        is_workday = now_dt.astimezone(ZoneInfo(settings.TIMEZONE)).weekday() in allowed_days
 
         open_actions = self.actions.list(
             user_id,
@@ -213,7 +207,7 @@ class SLAEngine:
 
     def list_aging_forgotten(self, user_id: str, *, as_of: str | datetime | None = None) -> list[dict[str, Any]]:
         """Öncelik + bekleme yaşı (FIFO) dengesiyle gözden kaçmış eski işleri sıralar (UC-14)."""
-        now_dt = parse_iso(as_of) if isinstance(as_of, str) else (as_of or datetime.now(timezone.utc))
+        now_dt = resolve_as_of(as_of)
         now_str = now_dt.replace(microsecond=0).isoformat()
         min_days = int(settings.AGING_FORGOTTEN_DAYS)
 

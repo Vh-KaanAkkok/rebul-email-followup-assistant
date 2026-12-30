@@ -1,4 +1,3 @@
-"""Kimlik doğrulama ve veritabanı FastAPI bağımlılıkları."""
 from __future__ import annotations
 
 from typing import Any
@@ -30,4 +29,4 @@ def get_current_user(
     user = UserRepository(db).get_user_by_id(payload["sub"])
     if not user:
         raise UnauthorizedError("Kullanıcı bulunamadı.")
-    return user
+    return user.model_dump()

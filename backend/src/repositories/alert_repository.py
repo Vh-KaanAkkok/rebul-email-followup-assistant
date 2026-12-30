@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.core.time_utils import normalize_iso_timestamp
 from src.db.models.communication import alert_row_to_dto
 from src.dto.communication import AlertDTO
 from src.repositories.base import BaseRepository, new_id, now_iso
@@ -52,7 +53,7 @@ class AlertRepository(BaseRepository):
             params.append(status)
         if as_of:
             sql += " AND created_at <= ?"
-            params.append(as_of)
+            params.append(normalize_iso_timestamp(as_of))
         sql += " ORDER BY is_red_line DESC, created_at DESC"
         return [alert_row_to_dto(r) for r in self.db.fetchall(sql, params)]
 

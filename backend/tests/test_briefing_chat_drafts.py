@@ -43,6 +43,69 @@ def test_uc19_uc27_consecutive_grounded_briefings(test_repo, yasemin_user):
     assert len(test_repo.briefings.list(uid)) == 3
 
 
+def test_briefing_uses_istanbul_calendar_day_for_completed_actions(test_repo, yasemin_user):
+    ing = IngestionService(test_repo.db)
+    uid = yasemin_user["id"]
+    result = run(ing.ingest_email(uid, EmailIngestRequest(
+        internet_message_id="timezone-completed",
+        sender="Maria <maria@zara.com>",
+        to_recipients=["yasemin@rebul.com"],
+        subject="Zara PO-4012 delivery update",
+        body_text="Please share the delivery update for PO-4012.",
+        sent_at="2026-12-28T20:00:00+00:00",
+    )))
+    action_id = result["action_ids"][0]
+    test_repo.actions.update(
+        uid,
+        action_id,
+        {"state": "CLOSED", "closed_at": "2026-12-28T22:30:00+00:00"},
+    )
+
+    briefing = BriefingService(test_repo.db).generate_briefing(
+        uid, as_of="2026-12-28T23:00:00+00:00", save=False
+    )
+
+    assert any(item["action_id"] == action_id for item in briefing["content"]["completed_today"])
+
+
+def test_briefing_uses_istanbul_tomorrow_deadline_cutoff(test_repo, yasemin_user):
+    ing = IngestionService(test_repo.db)
+    uid = yasemin_user["id"]
+    result = run(ing.ingest_email(uid, EmailIngestRequest(
+        internet_message_id="timezone-tomorrow",
+        sender="Maria <maria@zara.com>",
+        to_recipients=["yasemin@rebul.com"],
+        subject="Zara PO-4012 delivery update",
+        body_text="Please share the delivery update for PO-4012.",
+        sent_at="2026-12-28T20:00:00+00:00",
+    )))
+    action_id = result["action_ids"][0]
+    test_repo.actions.update(uid, action_id, {"deadline_at": "2026-12-30T16:00:00+00:00"})
+
+    briefing = BriefingService(test_repo.db).generate_briefing(
+        uid, as_of="2026-12-28T23:00:00+00:00", save=False
+    )
+
+    assert any(item["action_id"] == action_id for item in briefing["content"]["tomorrow_priorities"])
+
+
+def test_repository_as_of_offset_is_normalized_before_filtering(test_repo, yasemin_user):
+    ing = IngestionService(test_repo.db)
+    uid = yasemin_user["id"]
+    result = run(ing.ingest_email(uid, EmailIngestRequest(
+        internet_message_id="as-of-offset",
+        sender="Maria <maria@zara.com>",
+        to_recipients=["yasemin@rebul.com"],
+        subject="Zara PO-4012 delivery update",
+        body_text="Please share the delivery update for PO-4012.",
+        sent_at="2026-12-29T00:30:00+00:00",
+    )))
+
+    visible_messages = test_repo.messages.list(uid, as_of="2026-12-29T01:00:00+03:00")
+
+    assert all(message["id"] != result["message_id"] for message in visible_messages)
+
+
 def test_uc20_uc21_chat_off_email_closure_ambiguity_and_qa(test_repo, yasemin_user):
     ing = IngestionService(test_repo.db)
     chat = ChatService(test_repo.db)

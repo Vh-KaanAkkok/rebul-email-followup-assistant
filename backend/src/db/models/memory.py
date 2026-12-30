@@ -1,4 +1,3 @@
-"""`counterparty_notes` ve `feedback_events` veritabanı tablo modelleri."""
 from __future__ import annotations
 
 from typing import Any

@@ -23,7 +23,7 @@ class DraftResponse(BaseModel):
     user_id: str
     case_id: str
     action_item_id: str | None = None
-    draft_kind: str
+    draft_kind: Literal["QUICK_ACK", "CUSTOMER_REPLY", "INTERNAL_REMINDER"]
     recipient_email: str
     subject: str
     body: str

@@ -74,7 +74,6 @@ class DraftService:
         if draft_kind == "INTERNAL_REMINDER":
             subject = f"Hatırlatma / Takip: {case['title']}"
 
-        # 1) Azure GPT-5.4 varsa kurumsal LLM ile üret
         provider = get_llm_provider()
         llm_out: dict[str, Any] | None = None
         if provider.name != "heuristic-fallback":

@@ -1,7 +1,3 @@
-"""Birleşik SQLite (yerel/test) + PostgreSQL (Docker/Azure) veritabanı bağlantı motoru.
-
-Tablo DDL tanımları `src/db/models/` altında tutulur.
-"""
 from __future__ import annotations
 
 import json
@@ -20,7 +16,7 @@ def _is_postgres(url: str) -> bool:
 
 
 class DBConnection:
-    """SQLite ve PostgreSQL için tek tip parametreli SQL yürütücü."""
+    _DEFAULT_DB: DBConnection | None = None
 
     def __init__(self, database_url: str | None = None) -> None:
         self.url = database_url or settings.DATABASE_URL
@@ -35,10 +31,10 @@ class DBConnection:
 
     def _raw_connect(self):
         if self.is_pg:
-            import psycopg  # type: ignore
-            from psycopg.rows import dict_row  # type: ignore
-
-            return psycopg.connect(self.url, row_factory=dict_row)
+            from psycopg import Connection
+            from psycopg.rows import dict_row, DictRow
+            conn: Connection[DictRow] = Connection.connect(self.url, row_factory=dict_row)
+            return conn
         raw_path = self.url.replace("sqlite:///", "", 1)
         if raw_path == ":memory:":
             if self._memory_conn is None:
@@ -94,21 +90,15 @@ class DBConnection:
             for stmt in ALL_SCHEMA_STATEMENTS:
                 cur.execute(stmt)
 
-
-_DEFAULT_DB: DBConnection | None = None
-
-
 def get_db() -> DBConnection:
-    global _DEFAULT_DB
-    if _DEFAULT_DB is None:
+    if DBConnection._DEFAULT_DB is None:
         settings.ensure_dirs()
-        _DEFAULT_DB = DBConnection()
-    return _DEFAULT_DB
+        DBConnection._DEFAULT_DB = DBConnection()
+    return DBConnection._DEFAULT_DB
 
 
 def set_db(db: DBConnection) -> None:
-    global _DEFAULT_DB
-    _DEFAULT_DB = db
+    DBConnection._DEFAULT_DB = db
 
 
 def dumps(obj: Any) -> str:

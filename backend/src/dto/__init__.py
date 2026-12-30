@@ -1,4 +1,3 @@
-"""Repository ve Service katmanları arasındaki tipli DTO (Data Transfer Object) paketi."""
 from src.dto.base import BaseDTO
 from src.dto.case import ActionItemDTO, CaseDTO
 from src.dto.communication import AlertDTO, BriefingDTO, ChatMessageDTO, DraftDTO

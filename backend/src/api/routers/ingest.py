@@ -1,4 +1,3 @@
-"""E-posta alımı, salt okunur Outlook Graph taraması ve Cold-Start Onboarding uç noktaları."""
 from __future__ import annotations
 
 from typing import Any

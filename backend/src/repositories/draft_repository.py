@@ -1,4 +1,3 @@
-"""İnsan Onaylı Taslak (`DraftDTO`) veri erişim katmanı."""
 from __future__ import annotations
 
 from typing import Any
@@ -37,7 +36,10 @@ class DraftRepository(BaseRepository):
                 ts,
             ),
         )
-        return self.get(data["user_id"], did)  # type: ignore[return-value]
+        dto = self.get(data["user_id"], did)
+        if not dto or dto is None:
+            raise RuntimeError(f"Draft creation failed for user {data['user_id']} and draft id {did}")
+        return dto
 
     def get(self, user_id: str, draft_id: str) -> DraftDTO | None:
         row = self.db.fetchone("SELECT * FROM drafts WHERE user_id = ? AND id = ?", (user_id, draft_id))

@@ -1,4 +1,3 @@
-"""Kullanıcı profil ve SLA ayar şemaları."""
 from __future__ import annotations
 
 from typing import Any

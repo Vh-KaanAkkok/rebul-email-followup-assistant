@@ -13,6 +13,7 @@ import io
 import logging
 import re
 from dataclasses import dataclass, field
+from typing import Literal
 
 from src.core.config import settings
 from src.integrations.ocr import OcrResult, is_ocr_available, ocr_image_bytes, ocr_pdf_bytes
@@ -30,7 +31,7 @@ class AttachmentExtraction:
     file_type: str
     sha256_hash: str
     byte_size: int
-    status: str = "PROCESSED"  # PROCESSED | SKIPPED | FAILED | MANUAL_CHECK
+    status: Literal["PROCESSED", "SKIPPED", "FAILED", "MANUAL_CHECK"] = "PROCESSED"
     extracted_text: str | None = None
     ocr_used: bool = False
     ocr_confidence: float | None = None

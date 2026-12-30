@@ -1,4 +1,3 @@
-"""Sağlık kontrolü uç noktası."""
 from __future__ import annotations
 
 from fastapi import APIRouter

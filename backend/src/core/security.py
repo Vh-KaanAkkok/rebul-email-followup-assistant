@@ -1,4 +1,3 @@
-"""Kimlik doğrulama ve parola güvenliği (harici kripto bağımlılığı olmadan stdlib scrypt + HMAC-SHA256)."""
 from __future__ import annotations
 
 import base64

@@ -1,4 +1,3 @@
-"""Kişisel Muhatap Notları ve Geri Bildirim uç noktaları (UC-23, UC-25)."""
 from __future__ import annotations
 
 from datetime import datetime, timezone

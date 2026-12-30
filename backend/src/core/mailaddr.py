@@ -1,4 +1,3 @@
-"""E-posta adresi ve domain ayrıştırıcı — Trupt_kopya'dan uyarlandı."""
 from __future__ import annotations
 
 import re

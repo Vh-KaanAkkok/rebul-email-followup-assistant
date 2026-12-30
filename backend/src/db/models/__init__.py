@@ -1,4 +1,3 @@
-"""Veritabanı tablo modelleri ve satır-DTO dönüştürücüleri (`src/db/models/`)."""
 from src.db.models.case import (
     ACTION_ITEMS_INDEX_DDL,
     ACTION_ITEMS_TABLE_DDL,

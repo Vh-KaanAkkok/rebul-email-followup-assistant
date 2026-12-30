@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.core.time_utils import normalize_iso_timestamp
 from src.db.models.case import action_row_to_dto
 from src.dto.case import ActionItemDTO
 from src.repositories.base import BaseRepository, new_id, now_iso
@@ -88,6 +89,6 @@ class ActionRepository(BaseRepository):
             params.extend(states)
         if as_of:
             sql += " AND start_at <= ?"
-            params.append(as_of)
+            params.append(normalize_iso_timestamp(as_of))
         sql += " ORDER BY is_red_line DESC, deadline_at ASC"
         return [action_row_to_dto(r) for r in self.db.fetchall(sql, params)]

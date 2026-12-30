@@ -1,5 +1,6 @@
-"""İş Vakası (Case) ve Aksiyon Maddesi (Action Item) DTO'ları."""
 from __future__ import annotations
+
+from typing import Literal
 
 from pydantic import Field
 
@@ -11,13 +12,13 @@ class CaseDTO(BaseDTO):
     user_id: str
     account_key: str
     account_display: str
-    counterparty_type: str = "EXTERNAL_CUSTOMER"
+    counterparty_type: Literal["EXTERNAL_CUSTOMER", "EXTERNAL_VENDOR", "INTERNAL"] = "EXTERNAL_CUSTOMER"
     title: str
     summary: str = ""
     extracted_codes: list[str] = Field(default_factory=list)
-    status: str = "ACTIVE"
+    status: Literal["ACTIVE", "DORMANT", "CLOSED"] = "ACTIVE"
     priority_score: int = 50
-    urgency: str = "NORMAL"
+    urgency: Literal["CRITICAL", "HIGH", "NORMAL", "LOW"] = "NORMAL"
     priority_reasons: list[str] = Field(default_factory=list)
     has_manual_check_warning: bool = False
     manual_check_note: str | None = None

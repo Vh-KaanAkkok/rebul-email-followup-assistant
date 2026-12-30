@@ -1,7 +1,3 @@
-"""E-posta temizleme, alıntı/imza ayrıştırma, OOO/bülten ve harici bulut linki tespiti.
-
-Trupt_kopya'daki `zones.py` ve `reply.py::_strip_quoted_thread` mantığını temel alır.
-"""
 from __future__ import annotations
 
 import re

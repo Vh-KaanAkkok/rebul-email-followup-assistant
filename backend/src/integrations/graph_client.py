@@ -1,11 +1,6 @@
-"""Microsoft Graph salt okunur Outlook okuyucu (Inbox + SentItems).
-
-ADR-0004 gereği bu modülde `Mail.Send` veya herhangi bir gönderim ucu YOKTUR.
-Sadece `Mail.Read` ile okunur; `GRAPH_MARK_READ=false` varsayılanıyla kutuya dokunulmaz.
-"""
 from __future__ import annotations
 
-import base64
+import asyncio
 import html
 import logging
 import re
@@ -13,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
+from msal import ConfidentialClientApplication
 
 from src.core.config import settings
 from src.schemas.ingest import AttachmentIn, EmailIngestRequest
@@ -37,28 +33,33 @@ class GraphReadOnlyClient:
         self.client_id = settings.GRAPH_CLIENT_ID
         self.client_secret = settings.GRAPH_CLIENT_SECRET
         self.mailbox = mailbox or settings.GRAPH_MAILBOX
-        self._token: str | None = None
+        self._msal_app: ConfidentialClientApplication | None = None
+        self._token_lock = asyncio.Lock()
         self._http = httpx.AsyncClient(timeout=60.0)
 
     def is_configured(self) -> bool:
         return bool(self.tenant_id and self.client_id and self.client_secret and self.mailbox)
 
     async def _acquire_token(self) -> str:
-        if self._token:
-            return self._token
-        url = f"https://login.microsoftonline.com/{self.tenant_id}/oauth2/v2.0/token"
-        resp = await self._http.post(
-            url,
-            data={
-                "client_id": self.client_id,
-                "client_secret": self.client_secret,
-                "scope": "https://graph.microsoft.com/.default",
-                "grant_type": "client_credentials",
-            },
-        )
-        resp.raise_for_status()
-        self._token = resp.json()["access_token"]
-        return self._token
+        async with self._token_lock:
+            if self._msal_app is None:
+                self._msal_app = await asyncio.to_thread(
+                    ConfidentialClientApplication,
+                    client_id=self.client_id,
+                    authority=f"https://login.microsoftonline.com/{self.tenant_id}",
+                    client_credential=self.client_secret,
+                )
+            result = await asyncio.to_thread(
+                self._msal_app.acquire_token_for_client,
+                scopes=["https://graph.microsoft.com/.default"],
+            )
+        if result is None:
+            raise RuntimeError("Graph API token alınamadı: MSAL geçersiz yanıt döndürdü.")
+        access_token = result.get("access_token")
+        if not isinstance(access_token, str) or not access_token:
+            error = result.get("error_description") or result.get("error") or "Bilinmeyen hata"
+            raise RuntimeError(f"Graph API token alınamadı: {error}")
+        return access_token
 
     async def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         token = await self._acquire_token()

@@ -10,12 +10,17 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
+from src.ai.heuristic_analyzer import extract_codes as _extract_codes
+from src.ai.heuristic_analyzer import (
+    extract_explicit_deadline as _extract_explicit_deadline,
+)
 from src.ai.prompts import CHAT_ANSWER_SYSTEM
 from src.ai.provider import get_llm_provider
 from src.core.textfold import tr_fold
+from src.core.time_utils import resolve_as_of
 from src.db.connection import DBConnection
 from src.repositories.action_repository import ActionRepository
 from src.repositories.alert_repository import AlertRepository
@@ -23,8 +28,6 @@ from src.repositories.case_repository import CaseRepository
 from src.repositories.chat_repository import ChatRepository
 from src.repositories.note_repository import NoteRepository
 from src.services.briefing_service import BriefingService
-from src.ai.heuristic_analyzer import extract_codes as _extract_codes, extract_explicit_deadline as _extract_explicit_deadline
-from src.services.sla_engine import parse_iso
 
 _CANCEL_RE = re.compile(r"(iptal\s+oldu|iptal\s+et|vazge[çc]ildi|cancelled|canceled)", re.IGNORECASE)
 _COMPLETE_RE = re.compile(r"(hallettik|halloldu|tamamland[ıi]|kapand[ıi]|kapat|telefonda\s+[çc][öo]zd[üu]k|teams['’]?te\s+[çc][öo]zd[üu]k|bitirdik|done|completed)", re.IGNORECASE)
@@ -52,7 +55,7 @@ class ChatService:
         confirm_action_id: str | None = None,
     ) -> dict[str, Any]:
         self.chat.add(user_id=user_id, role="user", content=message)
-        now_dt = parse_iso(as_of) if as_of else datetime.now(timezone.utc)
+        now_dt = resolve_as_of(as_of)
         now_str = now_dt.replace(microsecond=0).isoformat()
 
         # 1) Belirsizlik sonrası doğrudan onay (confirm_action_id veya önceki netleştirme yanıtı)

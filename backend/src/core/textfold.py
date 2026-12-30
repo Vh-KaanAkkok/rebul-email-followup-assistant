@@ -1,8 +1,3 @@
-"""Türkçe metin katlama (fold) — Trupt_kopya'dan devralınan tek kaynak.
-
-Önce translate, sonra lower: Python `.lower()` 'İ' karakterini 'i' + U+0307'ye
-böler; önce ASCII'ye çevrilerek hem Python hem SQL tarafında birebir eşleşme sağlanır.
-"""
 from __future__ import annotations
 
 _FROM = "ıİşŞğĞüÜöÖçÇâÂîÎûÛ"

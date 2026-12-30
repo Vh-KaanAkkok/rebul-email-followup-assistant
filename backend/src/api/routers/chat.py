@@ -1,4 +1,3 @@
-"""Doğal Dil Sohbet ve E-posta Dışı Durum Güncelleme uç noktaları (UC-20, UC-21)."""
 from __future__ import annotations
 
 from typing import Any

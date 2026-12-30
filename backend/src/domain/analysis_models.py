@@ -1,8 +1,3 @@
-"""E-posta analiz çıktısı için tek tip Pydantic sözleşmesi.
-
-Hem Azure OpenAI GPT-5.4 çıktısı hem çevrimdışı test yedeği bu kesin şemayı döner;
-böylece alan adı uyuşmazlığı veya eksik bayrak hatası yapısal olarak önlenir.
-"""
 from __future__ import annotations
 
 from typing import Literal
@@ -60,7 +55,7 @@ class CounterpartyNoteProposal(BaseModel):
 
 
 class MailAnalysisResult(BaseModel):
-    analyzed_by: str = "azure-gpt-5.4"
+    analyzed_by: str = "llm"
     is_ooo: bool = False
     ooo_delegate: str | None = None
     is_newsletter: bool = False

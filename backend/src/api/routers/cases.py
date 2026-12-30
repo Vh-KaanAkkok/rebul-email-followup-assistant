@@ -1,4 +1,3 @@
-"""İş Vakaları (Cases), Aksiyon Maddeleri (Action Items) ve Orijinal E-posta görüntüleme uç noktaları."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
